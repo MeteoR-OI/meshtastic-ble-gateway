@@ -4,6 +4,24 @@ Toutes les évolutions notables. Format inspiré de [Keep a Changelog](https://k
 versionnage [SemVer](https://semver.org/lang/fr/). Notes et artefacts détaillés :
 [Releases GitHub](https://github.com/MeteoR-OI/meshtastic-ble-gateway/releases).
 
+## [0.9.5] — 2026-08-14
+### Ajouté
+- **Support Raspbian 9 (Stretch)** : recette [`deploy/bluez-stretch/`](deploy/bluez-stretch/README.md)
+  → `bluez-meshforge_5.55-1~stretch_armhf.deb` (BlueZ 5.55 sous `/opt`). Stretch livre 5.43, or
+  bleak/meshtastic exigent ≥ 5.55 pour les notifications GATT (sinon : connexion OK, zéro donnée).
+  Le `.deb` **Buster est ininstallable** (glibc 2.24 vs 2.28). Validé sur PAH575.
+
+### Modifié
+- **`POST /traceroute` : `timeout_s` borné `[5..300]`** (était `[5..60]` ; défaut 30 s inchangé).
+  C'était une validation arbitraire, pas une limite Meshtastic. Mesuré ~29 s pour un aller-retour à
+  **1 saut** en `LONG_MODERATE` : 60 s ne laissait aucune marge au multi-hop. Le `timeout_s` du
+  **planificateur** reste figé à 30 s.
+
+### Corrigé
+- **CI rouge sans commit** : `ruff>=0.4` sans plafond et aucune section `[tool.ruff]` → le projet
+  subissait la sélection par défaut de la version du jour (279 erreurs en 0.16.3 sur du code
+  inchangé). On fige le contrat : `select = ["E4","E7","E9","F"]`, `target-version = "py39"`.
+
 ## [0.9.4] — 2026-07-22
 ### Modifié
 - **Identité syslog stable** : l'unité `deploy/mbg.service` pose `SyslogIdentifier=meteor-mbg`, si
