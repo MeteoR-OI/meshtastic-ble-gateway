@@ -237,3 +237,16 @@ def test_default_jitter_fn_used():
         clock=lambda: 100_000.0, localtime=_noon,
     )
     assert 0.0 <= s._jitter < 1.0
+
+
+def test_decide_uses_configured_timeout():
+    """`timeout_s` de la commande vient de la config, il n'est plus figé à 30 s."""
+    nodes = {2: {"lastHeard": 99_000.0, "user": {"id": "!aa"}}}
+    s = _sched(_cfg(traceroute_timeout_s=240.0), FakeStore(), nodes=nodes, localtime=_noon)
+    assert s.decide(100_000.0)["timeout_s"] == 240.0
+
+
+def test_decide_timeout_defaults_to_30():
+    nodes = {2: {"lastHeard": 99_000.0, "user": {"id": "!aa"}}}
+    s = _sched(_cfg(), FakeStore(), nodes=nodes, localtime=_noon)
+    assert s.decide(100_000.0)["timeout_s"] == 30.0

@@ -82,6 +82,7 @@ class Config:
     traceroute_max_chanutil: float = 40.0  # skip le tick si channel_utilization local dépasse (%)
     traceroute_priority: Tuple[str, ...] = ()  # policy=staleness : nœuds prioritaires (facultatif)
     traceroute_tick_s: float = 300.0  # période d'évaluation du planificateur (s)
+    traceroute_timeout_s: float = 30.0  # fenêtre de réponse des traceroute planifiés (s)
     traceroute_topic: str = "mbg/traceroute"  # topic MQTT de publication du résultat
 
     @property
@@ -136,5 +137,6 @@ class Config:
             traceroute_max_chanutil=float(src.get("MBG_TRACEROUTE_MAX_CHANUTIL", "40")),
             traceroute_priority=_csv_tuple(src.get("MBG_TRACEROUTE_PRIORITY")),
             traceroute_tick_s=float(src.get("MBG_TRACEROUTE_TICK_S", "300")),
+            traceroute_timeout_s=float(src.get("MBG_TRACEROUTE_TIMEOUT_S", "30")),
             traceroute_topic=src.get("MBG_TRACEROUTE_TOPIC", "mbg/traceroute"),
         )

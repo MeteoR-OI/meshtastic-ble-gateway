@@ -148,3 +148,8 @@ def test_from_env_uses_os_environ_when_none(monkeypatch):
 
 def test_direct_construction_defaults():
     assert Config().ble_address == DEFAULT_BLE
+
+
+def test_traceroute_timeout_s_from_env():
+    assert Config.from_env({}).traceroute_timeout_s == 30.0
+    assert Config.from_env({"MBG_TRACEROUTE_TIMEOUT_S": "240"}).traceroute_timeout_s == 240.0
