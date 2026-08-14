@@ -4,6 +4,13 @@ Toutes les évolutions notables. Format inspiré de [Keep a Changelog](https://k
 versionnage [SemVer](https://semver.org/lang/fr/). Notes et artefacts détaillés :
 [Releases GitHub](https://github.com/MeteoR-OI/meshtastic-ble-gateway/releases).
 
+## [0.9.6] — 2026-08-14
+### Ajouté
+- **`MBG_TRACEROUTE_TIMEOUT_S`** (défaut 30 s) : la fenêtre de réponse des traceroute **planifiés**
+  était figée en dur, seul réglage du planificateur à ne pas être exposé. Mesuré 4,7 à 29 s pour un
+  aller-retour à 1 saut en `LONG_MODERATE` — 30 s ne laisse aucune marge au multi-hop. Complète le
+  plafond de l'endpoint porté à 300 s en 0.9.5.
+
 ## [0.9.5] — 2026-08-14
 ### Ajouté
 - **Support Raspbian 9 (Stretch)** : recette [`deploy/bluez-stretch/`](deploy/bluez-stretch/README.md)
