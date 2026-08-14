@@ -1,6 +1,6 @@
 [project]
 name = "meshtastic-ble-gateway"
-version = "0.9.4"
+version = "0.9.5"
 description = "Pont BLE → MQTT pour nodes Meshtastic BT-only, à destination de MeshForge"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -24,6 +24,17 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# Sélection EXPLICITE : sans elle, ruff applique la sélection par défaut de sa version du
+# jour. Elle s'est élargie entre 0.4 et 0.16 → 279 erreurs sur du code inchangé, CI rouge
+# sans commit. On fige le contrat, pas l'outil.
+# Élargir la sélection est un chantier à part : `UP045` (Optional[X] -> X | None) casserait
+# Python 3.9, le plancher RPi.
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
 
 [tool.pytest.ini_options]
 addopts = "--cov=mbg --cov-branch --cov-report=term-missing --cov-fail-under=100"
