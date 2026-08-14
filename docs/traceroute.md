@@ -214,7 +214,8 @@ L'état (dernier traceroute par nœud, budget du jour) **persiste en SQLite** �
 | `MBG_TRACEROUTE_QUIET_HOURS` | `22:00-06:00` | plage sans émission (fuseau station ; vide = aucune) |
 | `MBG_TRACEROUTE_MAX_CHANUTIL` | `40` | skip le tick si `channel_utilization` local dépasse (%) |
 | `MBG_TRACEROUTE_PRIORITY` | – | `policy=staleness` : nœuds prioritaires (facultatif) |
-| `MBG_TRACEROUTE_TICK_S` | `300` | période d'évaluation du planificateur (s) |
+| `MBG_TRACEROUTE_TICK_S` | `300` | période d’évaluation du planificateur (s) |
+| `MBG_TRACEROUTE_TIMEOUT_S` | `30` | fenêtre de réponse des traceroute **planifiés** (s). ~29 s mesurés pour 1 saut en `LONG_MODERATE` → monter pour du multi-hop |
 | `MBG_TRACEROUTE_TOPIC` | `mbg/traceroute` | topic MQTT de publication du résultat. ⚠️ sur un broker MeshForge (ACL `msh/#`), surcharger vers `msh/<région>/mbg/traceroute/!<nodeid>` (cf. encadré ci-dessus) |
 
 > **Store SQLite.** L'endpoint et le planificateur écrivent l'historique dans la même base

@@ -202,7 +202,7 @@ class TracerouteScheduler:
             "dest": dest,
             "hop_limit": self._c.traceroute_hop_limit,
             "channel_index": 0,
-            "timeout_s": 30.0,
+            "timeout_s": self._c.traceroute_timeout_s,
             "source": "scheduler:%s" % self._c.traceroute_policy,
         }
 

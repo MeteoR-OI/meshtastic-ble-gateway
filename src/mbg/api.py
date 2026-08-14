@@ -27,10 +27,7 @@ log = logging.getLogger("mbg.api")
 # Statuts terminaux d'un traceroute (une ligne SQLite n'est écrite qu'à la fin).
 _TERMINAL = ("ok", "timeout", "error")
 
-# Bornes du `timeout_s` de `/traceroute` — côté client uniquement, Meshtastic n'impose rien.
-# Plafond 300 s (ex-60) : mesuré à ~29 s pour un aller-retour à 1 saut en LONG_MODERATE, 60 s
-# ne laissait aucune marge au multi-hop. Sans risque : `wait:true` bloque un thread du
-# ThreadingHTTPServer, jamais le worker.
+# Bornes du `timeout_s` de `/traceroute` — minuteur client, Meshtastic n'impose rien.
 TRACEROUTE_TIMEOUT_MIN_S = 5.0
 TRACEROUTE_TIMEOUT_MAX_S = 300.0
 TRACEROUTE_TIMEOUT_DEFAULT_S = 30.0
