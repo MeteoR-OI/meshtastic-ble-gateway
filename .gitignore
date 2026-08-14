@@ -39,3 +39,6 @@ CLAUDE.local.md
 .bmad-loop/runs/
 .bmad-loop/cache/
 .claude/settings.json
+
+# Artefacts de build des recettes deploy/ (le .deb part en asset de release)
+deploy/*/out/
