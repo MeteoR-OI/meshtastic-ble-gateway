@@ -27,6 +27,14 @@ log = logging.getLogger("mbg.api")
 # Statuts terminaux d'un traceroute (une ligne SQLite n'est écrite qu'à la fin).
 _TERMINAL = ("ok", "timeout", "error")
 
+# Bornes du `timeout_s` de `/traceroute` — côté client uniquement, Meshtastic n'impose rien.
+# Plafond 300 s (ex-60) : mesuré à ~29 s pour un aller-retour à 1 saut en LONG_MODERATE, 60 s
+# ne laissait aucune marge au multi-hop. Sans risque : `wait:true` bloque un thread du
+# ThreadingHTTPServer, jamais le worker.
+TRACEROUTE_TIMEOUT_MIN_S = 5.0
+TRACEROUTE_TIMEOUT_MAX_S = 300.0
+TRACEROUTE_TIMEOUT_DEFAULT_S = 30.0
+
 
 class TracerouteReader:
     """Vue lecture de l'historique traceroute pour l'API (côté superviseur, base WAL).
@@ -109,9 +117,11 @@ def _validate_traceroute(payload: Dict[str, Any]) -> Tuple[Optional[Dict[str, An
     channel_index = payload.get("channel_index", 0)
     if not isinstance(channel_index, int) or isinstance(channel_index, bool) or channel_index < 0:
         return None, "channel_index invalide"
-    timeout_s = payload.get("timeout_s", 30)
-    if not isinstance(timeout_s, (int, float)) or isinstance(timeout_s, bool) or not (5 <= timeout_s <= 60):
-        return None, "timeout_s hors bornes [5..60]"
+    timeout_s = payload.get("timeout_s", TRACEROUTE_TIMEOUT_DEFAULT_S)
+    if (not isinstance(timeout_s, (int, float)) or isinstance(timeout_s, bool)
+            or not (TRACEROUTE_TIMEOUT_MIN_S <= timeout_s <= TRACEROUTE_TIMEOUT_MAX_S)):
+        return None, "timeout_s hors bornes [%g..%g]" % (
+            TRACEROUTE_TIMEOUT_MIN_S, TRACEROUTE_TIMEOUT_MAX_S)
     command = {
         "type": "traceroute", "dest": dest_id, "hop_limit": hop_limit,
         "channel_index": channel_index, "timeout_s": float(timeout_s), "source": "api",

@@ -32,9 +32,13 @@ Authentification par en-tête `X-API-Token`, comme les autres routes.
   "hop_limit": 7,         // optionnel, défaut 7, borné [1..7]
   "channel_index": 0,     // optionnel, défaut 0
   "wait": false,          // optionnel : true = bloquant, false = async (défaut)
-  "timeout_s": 30         // optionnel, défaut 30, borné [5..60]
+  "timeout_s": 30         // optionnel, défaut 30, borné [5..300]
 }
 ```
+
+> `timeout_s` est un minuteur **client**, pas une limite Meshtastic. Le défaut de 30 s est court
+> pour un mesh lent : mesuré ~29 s pour un aller-retour à **1 saut** en `LONG_MODERATE`. Monter à
+> 120-300 s pour du multi-hop. ⚠️ Le planificateur, lui, est **figé à 30 s** (non exposé en ENV).
 
 ### Réponses
 

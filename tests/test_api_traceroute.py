@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import json
 
+from mbg import api
 from mbg.api import TracerouteReader, handle_request
 
 
@@ -51,10 +52,25 @@ def test_traceroute_bad_channel_index():
 
 
 def test_traceroute_bad_timeout():
-    for to in (4, 61, "x", True):
+    for to in (4, 301, "x", True):
         body = json.dumps({"dest": "!6984ddb0", "timeout_s": to})
         status, _ = handle_request("POST", "/traceroute", _hdr(), body, "s", lambda c: {"ok": True})
         assert status == 400
+
+
+def test_traceroute_timeout_bounds_are_inclusive():
+    """Bornes acceptées, et au-delà de l'ex-plafond de 60 s (insuffisant en multi-hop)."""
+    seen = {}
+
+    def dispatch(cmd):
+        seen["cmd"] = cmd
+        return {"ok": True, "request_id": 1, "dest": "!6984ddb0"}
+
+    for to in (api.TRACEROUTE_TIMEOUT_MIN_S, 60, 120, api.TRACEROUTE_TIMEOUT_MAX_S):
+        body = json.dumps({"dest": "!6984ddb0", "timeout_s": to})
+        status, _ = handle_request("POST", "/traceroute", _hdr(), body, "s", dispatch)
+        assert status == 202, to
+        assert seen["cmd"]["timeout_s"] == float(to)
 
 
 # --- Async (202) -------------------------------------------------------------
