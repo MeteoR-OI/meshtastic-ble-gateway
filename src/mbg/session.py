@@ -38,6 +38,7 @@ def run_one_session(
     tune: Optional[Callable[[], None]] = None,
     traceroute_setup: Optional[Callable[[object, object], tuple]] = None,
     messages_poll: Optional[Callable[[object], None]] = None,
+    time_poll: Optional[Callable[[object], None]] = None,
 ) -> int:
     """Établit broker + BLE, relaie jusqu'au décrochage. Renvoie le nb de paquets relayés.
 
@@ -50,6 +51,8 @@ def run_one_session(
 
     `flush` (optionnel) : vide les compteurs de paquets vers la base. Appelé à la SORTIE de
     session (lien perdu), en plus de la cadence `monitor` — voir le commentaire en fin de boucle.
+
+    `time_poll` (optionnel, v0.11) : appelé à chaque poll ; décide seul s'il met le nœud à l'heure.
 
     `messages_poll` (optionnel, v0.10) : appelé à CHAQUE poll et en fin de session ; vide le tampon
     des messages texte vers la base (perte max au SIGKILL : un poll).
@@ -89,6 +92,8 @@ def run_one_session(
                 commands.reply(cmd["id"], link.send(cmd))
         if messages_poll is not None:
             messages_poll(link)
+        if time_poll is not None:
+            time_poll(link)
         if scheduler is not None:
             auto = scheduler.poll()  # planificateur : au plus 1 traceroute par tick (write BLE)
             if auto is not None:

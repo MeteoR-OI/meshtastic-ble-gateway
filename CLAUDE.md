@@ -165,6 +165,15 @@ matériel ni vrai process. Deux processus : un **superviseur** (parent, jamais d
   s'il est égal au principal). Texte jamais journalisé, jamais exporté en CSV ; purge dure
   `MBG_MESSAGES_RETENTION_DAYS` (7 j). `GET /nodes` = NodeDB vivante via la file de commandes (aucune
   I/O BLE). Voir `docs/messages.md`.
+- **Heure du nœud (V0.11, opt-in `MBG_NODE_TIME_SYNC`)** — un T114 (ni RTC ni GPS) reprend au
+  boot l'heure du mesh, parfois fausse, et la garde (PAM : +27,9 h). Le worker pousse l'heure du Pi
+  (`localNode.setTime`, qualité NTP firmware) en début de session puis toutes les heures (plancher
+  1800 s : le firmware ignore un réglage NTP plus rapproché). **Porte `timesync.trust_gate`** :
+  timeguard présent ⇒ il l'emporte (TRUSTED + statut récent + heure ≥ floor **et** NTP) ; absent ⇒
+  NTP seul ; doute ⇒ fermé. L'epoch est lu **dans `control` à l'exécution**, jamais pris de la
+  commande (`POST /admin/time` ignore son corps). Écart = médiane `rxTime − heure Pi` (RAM,
+  `node_metrics.clock_offset_s`). ⚠️ Un nœud en retard > W vide le registre voisins (filtre
+  `last_heard`) : constaté sur MHAr (registre figé depuis 2026-08-26).
 - **API : TOUTES les routes sont authentifiées, `GET` compris.** `handle_request` appelle
   `_authorized` **avant** le dispatch de méthode ⇒ `/health`, `/info`, `/metrics`, `/history`,
   `/packets` renvoient `401` sans `X-API-Token` ; et l'API n'existe QUE si `api_token` est posé
@@ -351,7 +360,8 @@ Les arguments CLI ne servent qu'en usage manuel/PoC et priment s'ils sont fourni
 - **V0.10** (fait) : **messages** — DM et canaux gardés (`GET /messages`, jeton dédié), réactions
   (`POST /send/reaction`), `GET /nodes`, `POST /request/nodeinfo` + nodeinfo auto, bloc `pki` de
   `/info`. Sans coupure BLE ni clé côté mbg. Voir `docs/messages.md`.
-- **V0.11** : transports alternatifs (USB-série / WiFi-TCP) si le matériel du node le permet.
+- **V0.11** (fait) : **heure du nœud** — `timesync.py` + `POST /admin/time`. Voir `docs/heure-noeud.md`.
+- **V0.12** : transports alternatifs (USB-série / WiFi-TCP) si le matériel du node le permet.
 
 ## Conventions
 

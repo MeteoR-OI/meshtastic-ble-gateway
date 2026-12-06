@@ -4,6 +4,12 @@ Toutes les évolutions notables. Format inspiré de [Keep a Changelog](https://k
 versionnage [SemVer](https://semver.org/lang/fr/). Notes et artefacts détaillés :
 [Releases GitHub](https://github.com/MeteoR-OI/meshtastic-ble-gateway/releases).
 
+## [0.11.0] — 2026-12-06
+### Ajouté
+- **Heure du nœud** (opt-in `MBG_NODE_TIME_SYNC`) : l'heure du Pi est poussée au nœud en début de
+  session puis toutes les heures, seulement si timeguard la dit `TRUSTED` et NTP synchronisée (NTP
+  seul sans timeguard). `POST /admin/time` derrière la même porte ; écart dans `/metrics`.
+
 ## [0.10.0] — 2026-12-06
 ### Ajouté
 - **Messages** (opt-in `MBG_MESSAGES_ENABLED`) : DM et messages de canal reçus/envoyés gardés en

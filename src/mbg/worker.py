@@ -14,9 +14,10 @@ import os
 import queue
 import signal
 import time
-from typing import Callable
+from typing import Callable, Optional
 
 from . import metrics as metrics_mod
+from . import timesync
 from .config import Config
 from .link_tuner import tune_link
 from .mqtt_publisher import PahoPublisher
@@ -29,6 +30,7 @@ from .traceroute_scheduler import TracerouteScheduler
 log = logging.getLogger("mbg.worker")
 
 EXIT_RESPAWN = 0  # code de sortie : rien d'anormal, le parent respawn
+TIME_RETRY_S = 300.0  # porte d'heure fermée : nouvel essai après ce délai
 
 
 class QueueCommandChannel:
@@ -63,6 +65,7 @@ def _worker_body(
     clock: Callable[[], float] = time.time,
     coordinator_cls=TracerouteCoordinator,
     scheduler_cls=TracerouteScheduler,
+    time_gate: Optional[Callable[[], tuple]] = None,
 ) -> int:
     """Logique testable du worker (sans os._exit / signaux)."""
 
@@ -109,6 +112,31 @@ def _worker_body(
                 return False
             last = store.last_nodeinfo_request(from_id)
             return last is None or now - last >= config.nodeinfo_auto_min_s
+
+    time_poll = None
+    if config.node_time_sync:
+        if time_gate is None:
+            def time_gate():
+                return timesync.check(config.timeguard_status_path, config.timeguard_max_age_s)
+        interval = max(config.node_time_interval, timesync.NODE_TIME_MIN_INTERVAL_S)
+        state = {"next": 0.0, "warned": False}
+
+        def time_poll(link):
+            """Début de session puis toutes les `interval` s : heure du Pi → nœud, si la porte l'autorise."""
+            now = clock()
+            if now < state["next"]:
+                return
+            ok, reason = time_gate()
+            if not ok:
+                state["next"] = now + TIME_RETRY_S
+                if not state["warned"]:  # une fois par session
+                    state["warned"] = True
+                    log.warning("[heure] nœud non réglé : heure du Pi non fiable (%s)", reason)
+                return
+            state["next"] = now + interval
+            result = link.send({"type": "set_time"})
+            if not result.get("ok"):
+                log.warning("[heure] échec du réglage : %s", result.get("error"))
 
     monitor = None
     flush = None
@@ -178,6 +206,7 @@ def _worker_body(
             commands=commands, monitor=monitor, flush=flush, tune=tune,
             traceroute_setup=traceroute_setup,
             **({"messages_poll": messages_poll} if messages_poll is not None else {}),
+            **({"time_poll": time_poll} if time_poll is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 — toute panne = fin de session, le parent respawn
         log.warning("session worker interrompue : %s", exc)

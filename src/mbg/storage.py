@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS node_metrics (
   air_util_tx REAL, uptime INTEGER, lat REAL, lon REAL, altitude INTEGER,
   node_id TEXT, node_name TEXT,
   mqtt_broker TEXT, mqtt_proxy_ok INTEGER, mqtt_map_reporting INTEGER,
-  max_distance_km REAL, public_key TEXT, private_key_loaded INTEGER
+  max_distance_km REAL, public_key TEXT, private_key_loaded INTEGER,
+  clock_offset_s INTEGER
 );
 CREATE TABLE IF NOT EXISTS neighbor_registry (
   node_id TEXT PRIMARY KEY, last_heard REAL, lat REAL, lon REAL, snr REAL, hops_away INTEGER
@@ -113,6 +114,7 @@ _MIGRATIONS = (
     ("node_metrics", "max_distance_km", "REAL"),
     ("node_metrics", "public_key", "TEXT"),  # v0.10 : clé PUBLIQUE du nœud (la privée n'est jamais stockée)
     ("node_metrics", "private_key_loaded", "INTEGER"),
+    ("node_metrics", "clock_offset_s", "INTEGER"),
 )
 
 # Colonnes de `messages` (ordre d'insertion) et nom exposé par l'API quand il diffère.
@@ -195,8 +197,8 @@ class MetricsStore:
                 "INSERT INTO node_metrics (ts,battery_level,voltage,channel_util,air_util_tx,"
                 "uptime,lat,lon,altitude,node_id,node_name,"
                 "mqtt_broker,mqtt_proxy_ok,mqtt_map_reporting,max_distance_km,"
-                "public_key,private_key_loaded) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "public_key,private_key_loaded,clock_offset_s) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     self._clock(), metrics.get("battery_level"), metrics.get("voltage"),
                     metrics.get("channel_util"), metrics.get("air_util_tx"), metrics.get("uptime"),
@@ -205,6 +207,7 @@ class MetricsStore:
                     metrics.get("mqtt_broker"), metrics.get("mqtt_proxy_ok"),
                     metrics.get("mqtt_map_reporting"), metrics.get("max_distance_km"),
                     metrics.get("public_key"), metrics.get("private_key_loaded"),
+                    metrics.get("clock_offset_s"),
                 ),
             )
 

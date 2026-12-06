@@ -10,7 +10,7 @@ import signal
 from dataclasses import replace
 from typing import Optional, Sequence
 
-from . import __version__, api, metrics
+from . import __version__, api, metrics, timesync
 from .config import Config
 from .process_backend import spawn_worker
 from .storage import MetricsStore
@@ -31,13 +31,17 @@ def _build_serve(config: Config, metrics, traceroute, messages=None):
         "battery_tiers": config.battery_tiers,
         "traceroute_enabled": config.traceroute_enabled,
         "messages_enabled": config.messages_enabled,
+        "node_time_sync": config.node_time_sync,
     }
+
+    def time_gate():  # même porte que l'envoi automatique (POST /admin/time)
+        return timesync.check(config.timeguard_status_path, config.timeguard_max_age_s)
 
     def serve(submit, should_run):
         api.serve(
             config.api_host, config.api_port, config.api_token,
             config.control_timeout, submit, metrics, should_run, info, traceroute,
-            messages, config.messages_token,
+            messages, config.messages_token, time_gate,
         )
 
     return serve

@@ -90,6 +90,11 @@ class Config:
     messages_token: Optional[str] = None
     messages_retention_days: float = 7.0  # purge dure des messages (jours)
     nodeinfo_auto_min_s: float = 3600.0  # nodeinfo auto : au plus 1 demande / nœud / période (0 = off)
+    # Heure du nœud (v0.11, opt-in) : pousse l'heure du Pi au nœud si timeguard/NTP la disent fiable.
+    node_time_sync: bool = False
+    node_time_interval: float = 3600.0  # cadence (s), plancher 1800 (seuil firmware)
+    timeguard_status_path: str = "/run/meteor-timeguard/status.json"
+    timeguard_max_age_s: float = 7200.0  # statut timeguard plus vieux : porte fermée
 
     @property
     def traceroute_active(self) -> bool:
@@ -149,4 +154,8 @@ class Config:
             messages_token=src.get("MBG_MESSAGES_TOKEN") or None,
             messages_retention_days=float(src.get("MBG_MESSAGES_RETENTION_DAYS", "7")),
             nodeinfo_auto_min_s=float(src.get("MBG_NODEINFO_AUTO_MIN_S", "3600")),
+            node_time_sync=_is_true(src.get("MBG_NODE_TIME_SYNC")),
+            node_time_interval=float(src.get("MBG_NODE_TIME_INTERVAL", "3600")),
+            timeguard_status_path=src.get("MBG_TIMEGUARD_STATUS", "/run/meteor-timeguard/status.json"),
+            timeguard_max_age_s=float(src.get("MBG_TIMEGUARD_MAX_AGE_S", "7200")),
         )

@@ -10,6 +10,7 @@ superviseur le SIGKILL (comportement voulu de l'isolation).
 """
 from __future__ import annotations
 
+import time
 from typing import Any, Callable, Dict, Tuple
 
 
@@ -195,6 +196,14 @@ def _request_nodeinfo(iface, command: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "detail": f"nodeinfo demandée à {dest}", "id": getattr(packet, "id", None)}
 
 
+def _set_time(iface, now: Callable[[], float]) -> Dict[str, Any]:
+    """Pousse l'heure du Pi au nœud (`set_time_only`, qualité NTP côté firmware). L'heure est lue
+    ICI, à l'exécution : jamais une valeur venue de la commande (API comprise)."""
+    epoch = int(now())
+    iface.localNode.setTime(epoch)
+    return {"ok": True, "epoch": epoch, "detail": "heure du nœud réglée"}
+
+
 def _apply_admin(iface, setting: Any, value: Any) -> Dict[str, Any]:
     spec = ADMIN_SETTINGS.get(setting)
     if spec is None:
@@ -208,7 +217,7 @@ def _apply_admin(iface, setting: Any, value: Any) -> Dict[str, Any]:
     return {"ok": True, "detail": f"{setting}={coerced}"}
 
 
-def execute_command(iface, command: Dict[str, Any]) -> Dict[str, Any]:
+def execute_command(iface, command: Dict[str, Any], now: Callable[[], float] = time.time) -> Dict[str, Any]:
     """Exécute une commande. Ne lève jamais (erreur -> dict {ok: False, error})."""
     try:
         ctype = command.get("type")
@@ -224,6 +233,8 @@ def execute_command(iface, command: Dict[str, Any]) -> Dict[str, Any]:
             return _send_reaction(iface, command)
         if ctype == "nodeinfo":
             return _request_nodeinfo(iface, command)
+        if ctype == "set_time":
+            return _set_time(iface, now)
         if ctype == "admin":
             return _apply_admin(iface, command.get("setting"), command.get("value"))
         return {"ok": False, "error": f"type de commande inconnu: {ctype}"}

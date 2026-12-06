@@ -110,4 +110,13 @@ Détails, format du résultat et exemples `curl` : [traceroute.md](traceroute.md
 | `MBG_MESSAGES_RETENTION_DAYS` | `7` | purge dure des messages (jours) |
 | `MBG_NODEINFO_AUTO_MIN_S` | `3600` | nodeinfo auto vers l'expéditeur d'un DM illisible : au plus 1 / nœud / période (`0` = off) |
 
+## Heure du nœud (opt-in, v0.11)
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `MBG_NODE_TIME_SYNC` | – | `true` = met le nœud à l'heure du Pi si elle est fiable ([heure-noeud.md](heure-noeud.md)) |
+| `MBG_NODE_TIME_INTERVAL` | `3600` | cadence (s) ; plancher 1800 (seuil du firmware) |
+| `MBG_TIMEGUARD_STATUS` | `/run/meteor-timeguard/status.json` | statut timeguard ; absent = NTP seul |
+| `MBG_TIMEGUARD_MAX_AGE_S` | `7200` | statut timeguard plus ancien : porte fermée |
+
 Détails : [messages.md](messages.md).

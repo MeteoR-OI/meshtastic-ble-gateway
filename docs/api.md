@@ -49,6 +49,7 @@ BASE=http://<hote-passerelle>:8080
 | `GET` | `/nodes` | table des nœuds vivante, clés publiques incluses ([messages.md](messages.md)) |
 | `POST` | `/send/reaction` | réaction (emoji) sur un message reçu ou envoyé ([messages.md](messages.md)) |
 | `POST` | `/request/nodeinfo` | demande son nodeinfo (nom, clé publique) à un nœud distant |
+| `POST` | `/admin/time` | met le nœud à l'heure du Pi si elle est fiable ; `409` sinon ([heure-noeud.md](heure-noeud.md)) |
 | `GET` | `/messages` | DM et messages de canal gardés — **jeton dédié** `MBG_MESSAGES_TOKEN` ([messages.md](messages.md)) |
 
 `GET /info` renvoie la **version** de la passerelle + l'**identité du node** (id + nom humain, dès
@@ -126,7 +127,7 @@ curl -H "X-API-Token: $TOKEN" "$BASE/hops?since=$(( $(date +%s) - 86400 ))&bin=9
 ## Codes de réponse
 
 `200` ok · `401` token invalide · `503` aucun worker connecté · `504` timeout worker ·
-`400` commande invalide.
+`400` commande invalide · `409` heure du Pi non fiable (`/admin/time`).
 
 ## Détails de comportement
 

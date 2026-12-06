@@ -9,6 +9,7 @@ On s'y abonne et on route vers un callback. Toutes les dépendances externes
 """
 from __future__ import annotations
 
+import collections
 import logging
 import threading
 import time
@@ -16,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from . import messages as messages_mod
 from . import metrics
+from . import timesync
 from . import traceroute as traceroute_mod
 from .control import execute_command
 
@@ -26,6 +28,7 @@ CONNECTION_LOST_TOPIC = "meshtastic.connection.lost"
 RECEIVE_TOPIC = "meshtastic.receive"  # tous les paquets décodés reçus
 ROUTING_PORTNUM = "ROUTING_APP"  # portnum d'un accusé (ACK/NAK)
 ACK_TIMEOUT = 60.0  # au-delà, on logue un « timeout » d'accusé radio (want_ack)
+CLOCK_SAMPLES = 15  # fenêtre de la médiane d'écart d'horloge du nœud
 
 OnProxy = Callable[[object], None]
 OnLost = Callable[[], None]
@@ -71,6 +74,10 @@ def _ack_code(packet: Any) -> str:
     """Accusé radio en code stable pour `/messages` : `ok` ou `nak:<raison>`."""
     status = _ack_status(packet)
     return "ok" if status.startswith("reçu") else "nak:" + status[len("échec ("):-1]
+
+
+def _signed(offset: Optional[int]) -> str:
+    return "?" if offset is None else "%+d" % offset
 
 
 def default_interface_factory(address: str):
@@ -148,6 +155,9 @@ class MeshtasticNodeLink:
         self._messages: List[Dict[str, Any]] = []
         self._msg_lock = threading.Lock()
         self._undecryptable = messages_mod.UndecryptableTracker()
+        # Heure du nœud (v0.11) : derniers `rxTime − heure Pi` (le nœud horodate chaque réception).
+        self._clock_samples = collections.deque(maxlen=CLOCK_SAMPLES)
+        self._clock_lock = threading.Lock()
 
     def _handler(self, proxymessage=None, interface=None) -> None:
         """Signature attendue par le pubsub meshtastic (kwargs nommés)."""
@@ -178,6 +188,7 @@ class MeshtasticNodeLink:
         mqtt = metrics.mqtt_status(getattr(module_config, "mqtt", None))
         node = dict(metrics.node_metrics(info), **metrics.node_identity(info), **mqtt)
         node.update(self._pki_status())
+        node["clock_offset_s"] = self.clock_offset()
         nodes_by_num = getattr(self._iface, "nodesByNum", None) or {}
         pos = metrics.position(info)
         nbrs = metrics.neighbors(nodes_by_num, info.get("num"), now=now, active_window=active_window)
@@ -205,6 +216,11 @@ class MeshtasticNodeLink:
         if command.get("type") == "nodes":
             return self._nodes_snapshot()
         result = self._executor(self._iface, command)
+        if command.get("type") == "set_time" and result.get("ok"):
+            result["offset_before"] = self.clock_offset()
+            with self._clock_lock:
+                self._clock_samples.clear()  # l'écart mesuré après repart de zéro
+            log.info("[heure] nœud %s s → réglé", _signed(result["offset_before"]))
         sent_id = result.pop("_packet_id", None)
         channel_index = result.pop("_channel", 0)
         if self._capture and result.get("ok") and command.get("type") in ("text", "reaction"):
@@ -443,10 +459,23 @@ class MeshtasticNodeLink:
             self._packet_hop_counts = {}
         return counts
 
+    def _sample_clock(self, packet: dict) -> None:
+        """Échantillon d'écart d'horloge (RAM, sans I/O). Ignore `rxTime` absent ou nul."""
+        rx = packet.get("rxTime")
+        if isinstance(rx, (int, float)) and not isinstance(rx, bool) and rx > 0:
+            with self._clock_lock:
+                self._clock_samples.append(rx - self._clock())
+
+    def clock_offset(self) -> Optional[int]:
+        """Écart médian de l'horloge du nœud sur l'heure du Pi (s) ; None sans échantillon."""
+        with self._clock_lock:
+            return timesync.node_offset(self._clock_samples)
+
     def _handler_receive(self, packet=None, interface=None) -> None:
         """Compte le paquet, puis : ROUTING_APP -> accusé radio (want_ack) ; TRACEROUTE_APP ->
         corrélation traceroute."""
         self._count_packet(packet or {})
+        self._sample_clock(packet or {})
         if self._capture:
             self._capture_text(packet or {})
         if self._traceroute is not None:
