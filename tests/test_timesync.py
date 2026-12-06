@@ -244,6 +244,10 @@ class TLink:
     def __init__(self, *a, **kw):
         self.sent = []
         self.result = {"ok": True}
+        self.offset = 5
+
+    def clock_offset(self):
+        return self.offset
 
     def send(self, cmd):
         self.sent.append(cmd)
@@ -298,6 +302,27 @@ def test_worker_closed_gate_sends_nothing_warns_once_and_retries(caplog):
     box["now"] += TIME_RETRY_S
     poll(link)
     assert link.sent == [{"type": "set_time"}]
+
+
+def test_worker_first_push_waits_for_measured_offset():
+    from mbg.worker import TIME_FIRST_WAIT_S
+
+    box = _worker(Config(monitor_interval=0, node_time_sync=True), lambda: (True, "x"))
+    link, poll = box["link"], box["poll"]
+    link.offset = None
+    poll(link)
+    box["now"] += TIME_FIRST_WAIT_S - 1
+    poll(link)
+    assert link.sent == []  # aucun paquet reçu : on attend l'écart
+    link.offset = 100442
+    poll(link)
+    assert link.sent == [{"type": "set_time"}]
+    second = _worker(Config(monitor_interval=0, node_time_sync=True), lambda: (True, "x"))
+    second["link"].offset = None
+    second["poll"](second["link"])
+    second["now"] += TIME_FIRST_WAIT_S
+    second["poll"](second["link"])
+    assert second["link"].sent == [{"type": "set_time"}]  # délai écoulé : envoi sans écart connu
 
 
 def test_worker_logs_failed_push(caplog):

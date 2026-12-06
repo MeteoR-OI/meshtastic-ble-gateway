@@ -31,6 +31,7 @@ log = logging.getLogger("mbg.worker")
 
 EXIT_RESPAWN = 0  # code de sortie : rien d'anormal, le parent respawn
 TIME_RETRY_S = 300.0  # porte d'heure fermée : nouvel essai après ce délai
+TIME_FIRST_WAIT_S = 120.0  # 1er envoi de session : attendre l'écart mesuré (journal), au plus ce délai
 
 
 class QueueCommandChannel:
@@ -119,13 +120,18 @@ def _worker_body(
             def time_gate():
                 return timesync.check(config.timeguard_status_path, config.timeguard_max_age_s)
         interval = max(config.node_time_interval, timesync.NODE_TIME_MIN_INTERVAL_S)
-        state = {"next": 0.0, "warned": False}
+        state = {"next": 0.0, "warned": False, "start": None}
 
         def time_poll(link):
             """Début de session puis toutes les `interval` s : heure du Pi → nœud, si la porte l'autorise."""
             now = clock()
+            if state["start"] is None:
+                state["start"] = now
             if now < state["next"]:
                 return
+            if (state["next"] == 0.0 and link.clock_offset() is None
+                    and now - state["start"] < TIME_FIRST_WAIT_S):
+                return  # pas encore de paquet reçu : l'écart avant réglage serait inconnu
             ok, reason = time_gate()
             if not ok:
                 state["next"] = now + TIME_RETRY_S
