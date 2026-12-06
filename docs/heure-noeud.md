@@ -11,7 +11,8 @@ heure **NTP** : elle passe devant l'heure du mesh, qui ne peut plus l'écraser.
 Environment=MBG_NODE_TIME_SYNC=true
 ```
 
-L'heure est envoyée en début de session (dès le premier écart mesuré, au plus 120 s après), puis toutes les `MBG_NODE_TIME_INTERVAL` s (3600 par
+L'heure est envoyée en début de session (30 s après la connexion, le temps que le nœud remette les paquets reçus pendant la coupure ; au
+plus 120 s sans paquet), puis toutes les `MBG_NODE_TIME_INTERVAL` s (3600 par
 défaut). L'intervalle ne descend pas sous 1800 s : le firmware ignore une heure NTP reçue moins de
 30 min après la précédente.
 

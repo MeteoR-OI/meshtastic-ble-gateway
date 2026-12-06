@@ -20,7 +20,7 @@ from mbg.control import execute_command
 from mbg.node import MeshtasticNodeLink
 from mbg.session import run_one_session
 from mbg.storage import MetricsStore
-from mbg.worker import TIME_RETRY_S, _worker_body
+from mbg.worker import TIME_RETRY_S, TIME_SETTLE_S, _worker_body
 
 GEN = 1796578754  # 2026-12-06T17:39:14Z
 NOW = GEN + 60
@@ -281,6 +281,11 @@ def test_worker_pushes_at_start_then_each_interval_with_floor():
     box = _worker(Config(monitor_interval=0, node_time_sync=True, node_time_interval=60), gate)
     link, poll = box["link"], box["poll"]
     poll(link)
+    box["now"] += TIME_SETTLE_S - 1
+    poll(link)
+    assert link.sent == []  # le nœud vide encore sa file de paquets reçus pendant la coupure
+    box["now"] += 1
+    poll(link)
     assert link.sent == [{"type": "set_time"}]  # début de session, sans epoch (lu à l'exécution)
     box["now"] += ts.NODE_TIME_MIN_INTERVAL_S - 1  # intervalle 60 s relevé au plancher 1800 s
     poll(link)
@@ -295,6 +300,8 @@ def test_worker_closed_gate_sends_nothing_warns_once_and_retries(caplog):
     box = _worker(Config(monitor_interval=0, node_time_sync=True), lambda: answers.pop(0))
     link, poll = box["link"], box["poll"]
     with caplog.at_level(logging.WARNING):
+        poll(link)
+        box["now"] += TIME_SETTLE_S
         poll(link)
         box["now"] += TIME_RETRY_S
         poll(link)
@@ -330,6 +337,8 @@ def test_worker_logs_failed_push(caplog):
     box = _worker(Config(monitor_interval=0, node_time_sync=True), lambda: (True, "x"))
     box["link"].result = {"ok": False, "error": "BLE"}
     box["poll"](box["link"])
+    box["now"] += TIME_SETTLE_S
+    box["poll"](box["link"])
     assert "[heure] échec du réglage : BLE" in caplog.text
 
 
@@ -340,6 +349,8 @@ def test_worker_default_gate_reads_configured_status(tmp_path, monkeypatch):
     box = _worker(Config(monitor_interval=0, node_time_sync=True,
                          timeguard_status_path=str(path)), None)
     box["now"] = NOW
+    box["poll"](box["link"])
+    box["now"] += TIME_SETTLE_S
     box["poll"](box["link"])
     assert box["link"].sent == []
 

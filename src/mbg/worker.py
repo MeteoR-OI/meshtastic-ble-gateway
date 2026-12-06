@@ -31,6 +31,7 @@ log = logging.getLogger("mbg.worker")
 
 EXIT_RESPAWN = 0  # code de sortie : rien d'anormal, le parent respawn
 TIME_RETRY_S = 300.0  # porte d'heure fermée : nouvel essai après ce délai
+TIME_SETTLE_S = 30.0  # 1er envoi : laisser le nœud vider sa file (paquets reçus pendant la coupure)
 TIME_FIRST_WAIT_S = 120.0  # 1er envoi de session : attendre l'écart mesuré (journal), au plus ce délai
 
 
@@ -129,9 +130,10 @@ def _worker_body(
                 state["start"] = now
             if now < state["next"]:
                 return
-            if (state["next"] == 0.0 and link.clock_offset() is None
-                    and now - state["start"] < TIME_FIRST_WAIT_S):
-                return  # pas encore de paquet reçu : l'écart avant réglage serait inconnu
+            if state["next"] == 0.0:  # 1er envoi : écart mesuré sur des paquets frais, pas la file
+                age = now - state["start"]
+                if age < TIME_SETTLE_S or (link.clock_offset() is None and age < TIME_FIRST_WAIT_S):
+                    return
             ok, reason = time_gate()
             if not ok:
                 state["next"] = now + TIME_RETRY_S
