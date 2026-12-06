@@ -72,10 +72,9 @@ def _default_disconnect(mac: str) -> None:  # pragma: no cover — frontière su
 def _describe(command: Dict[str, Any]) -> str:
     """Résumé concis d'une commande pour le journal d'audit (sans secret)."""
     ctype = command.get("type")
-    if ctype == "text":
-        text = str(command.get("text", ""))
-        snippet = text if len(text) <= 40 else text[:37] + "…"
-        return f"texte canal={command.get('channel')} «{snippet}»"
+    if ctype == "text":  # jamais le contenu (DM possibles) : longueur seulement
+        dest = f" → {command['dest']}" if command.get("dest") else ""
+        return f"texte canal={command.get('channel')}{dest} ({len(str(command.get('text', '')))} car.)"
     if ctype == "admin":
         return f"admin {command.get('setting')}={command.get('value')}"
     dest = command.get("dest")

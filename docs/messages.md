@@ -27,7 +27,7 @@ Environment=MBG_MESSAGES_TOKEN=<jeton différent de MBG_API_TOKEN>
 - Sans jeton dédié (ou s'il est égal au jeton principal), les messages sont gardés mais
   `/messages` n'existe pas (`404`).
 - Conservation : `MBG_MESSAGES_RETENTION_DAYS` (défaut 7 j), purge dure. Les messages ne partent
-  jamais dans l'export CSV. Le journal ne contient que des métadonnées, jamais le texte.
+  jamais dans l'export CSV. Le journal ne contient que des métadonnées, jamais le texte, ni reçu ni envoyé.
 
 ## `GET /messages`
 
@@ -56,12 +56,13 @@ Environment=MBG_MESSAGES_TOKEN=<jeton différent de MBG_API_TOKEN>
 | `ts` / `rx_time` | réception par mbg / horodatage du nœud |
 | `direction` | `in` reçu, `out` envoyé par mbg (`/send/text`, `/send/reaction`) |
 | `kind` | `dm` (adressé au nœud, ou DM envoyé) / `channel` (diffusion) |
-| `pki` | DM chiffré de bout en bout (déchiffré par le nœud) |
+| `pki` | DM reçu chiffré de bout en bout (déchiffré par le nœud) ; `null` pour un envoi (choix du firmware) |
 | `undecryptable` | DM vu chiffré sur le flux MQTT, jamais remis en clair (`text: null`) |
 | `emoji` / `reply_id` / `reply_found` | réaction (ou réponse) au message `reply_id` ; `reply_found` : cible connue en base |
 | `reactions` | réactions rattachées à ce message dans la page |
 | `hops` | `hop_start − hop_limit` ; `null` si le firmware ne donne pas `hop_start` |
 | `relay_node` | dernier octet de l'id du nœud relais (tel que le firmware le donne) |
+| `channel_name` | nom du canal pour un message de canal ; `null` pour un DM |
 | `ack` | nos envois avec `want_ack` : `ok`, `nak:<raison>`, `timeout` |
 | `distance_km` | voir ci-dessous |
 

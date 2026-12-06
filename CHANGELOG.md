@@ -12,6 +12,8 @@ versionnage [SemVer](https://semver.org/lang/fr/). Notes et artefacts détaillé
 - **Réactions** : rattachées à leur message (`reply_id`), envoi par `POST /send/reaction`.
 - `GET /nodes` (table des nœuds vivante, clés publiques), `POST /request/nodeinfo`, nodeinfo auto
   vers l'expéditeur d'un DM illisible, bloc `pki` dans `/info` (clé privée jamais exposée).
+### Modifié
+- Le journal `[downlink]` ne montre plus le texte envoyé, seulement sa longueur (DM possibles).
 
 ## [0.9.6] — 2026-08-14
 ### Ajouté

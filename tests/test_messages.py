@@ -202,3 +202,10 @@ def test_attach_reactions():
 def test_extract_rejects_empty(bad):
     assert m.extract_message(bad or {}, my_num=ME, nodes_by_num={}, my_position={},
                              channel_names={}, now=0) is None
+
+
+def test_dm_has_no_channel_name_and_outgoing_pki_unknown():
+    assert _extract(_pkt(), names={0: "Fr_Balise"})["channel_name"] is None  # index 0 d'un DM ≠ canal
+    out = m.outgoing_message({"type": "text", "text": "x", "dest": "!0409d0e8"}, 1, 0, my_num=ME,
+                             nodes_by_num={}, channel_names={0: "Fr_Balise"}, now=0)
+    assert out["channel_name"] is None and out["pki"] is None

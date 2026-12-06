@@ -265,3 +265,11 @@ def test_main_messages_off_exposes_no_store(entry, monkeypatch):
     monkeypatch.setenv("MBG_MESSAGES_TOKEN", "msg")
     main_mod.main([])
     assert _serve_args(entry)[9] is None
+
+
+def test_supervisor_audit_log_never_contains_sent_text():
+    from mbg.supervisor import _describe
+
+    line = _describe({"type": "text", "text": "secret DM", "channel": 0, "dest": "!0409d0e8"})
+    assert "secret" not in line and line == "texte canal=0 → !0409d0e8 (9 car.)"
+    assert _describe({"type": "text", "text": "abc", "channel": 2}) == "texte canal=2 (3 car.)"
