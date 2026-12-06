@@ -171,7 +171,7 @@ matériel ni vrai process. Deux processus : un **superviseur** (parent, jamais d
   1800 s : le firmware ignore un réglage NTP plus rapproché). **Porte `timesync.trust_gate`** :
   timeguard présent ⇒ il l'emporte (TRUSTED + statut récent + heure ≥ floor **et** NTP) ; absent ⇒
   NTP seul ; doute ⇒ fermé. L'epoch est lu **dans `control` à l'exécution**, jamais pris de la
-  commande (`POST /admin/time` ignore son corps). Écart = médiane `rxTime − heure Pi` (RAM,
+  commande (`POST /admin/time` ignore son corps). Écart = MAX `rxTime − heure Pi` (pas la médiane : la file vidée à la connexion la tire vers le bas, −41 s vu au banc) (RAM,
   `node_metrics.clock_offset_s`). ⚠️ Un nœud en retard > W vide le registre voisins (filtre
   `last_heard`) : constaté sur MHAr (registre figé depuis 2026-08-26).
 - **API : TOUTES les routes sont authentifiées, `GET` compris.** `handle_request` appelle

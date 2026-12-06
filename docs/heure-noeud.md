@@ -30,8 +30,9 @@ avec un WARNING par session.
 ## Observer
 
 - Journal : `[heure] nœud +100442 s → réglé` (écart mesuré avant réglage).
-- `/metrics.node.clock_offset_s` : écart médian `rxTime − heure du Pi` sur les 15 derniers paquets
-  reçus (le nœud horodate chaque réception). Aucune I/O BLE.
+- `/metrics.node.clock_offset_s` : plus grand écart `rxTime − heure du Pi` sur les 15 derniers
+  paquets reçus (le nœud horodate chaque réception ; un paquet n'arrive jamais avant d'être reçu,
+  et ceux mis en file avant la connexion arrivent en retard). Aucune I/O BLE.
 
 ## Route manuelle
 

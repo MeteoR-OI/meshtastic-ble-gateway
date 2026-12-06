@@ -128,9 +128,10 @@ def test_check_composes_boundaries(tmp_path):
     assert ts.check(str(path), clock=lambda: NOW, run=run) == (True, "timeguard+ntp")
 
 
-def test_node_offset_median():
+def test_node_offset_is_max_not_median():
     assert ts.node_offset([]) is None
-    assert ts.node_offset([100442.2, 100441.9, 3.0]) == 100442
+    # paquets en file à la connexion (en retard) : le max reste le vrai écart
+    assert ts.node_offset([-41.3, -60.0, -0.4, -38.0, -45.0]) == 0
 
 
 # --- Commande set_time : l'heure est lue à l'exécution, jamais prise dans la commande ------
@@ -177,11 +178,11 @@ def test_clock_offset_sampled_from_rx_time_and_reset_after_set_time(caplog):
     assert link.clock_offset() is None
     for rx in (101442, 101443, 0, None, True, "x"):
         link._handler_receive(packet={"from": 2, "rxTime": rx, "decoded": {"portnum": "POSITION_APP"}})
-    assert link.clock_offset() == 100442
-    assert link.read_metrics()["node"]["clock_offset_s"] == 100442
+    assert link.clock_offset() == 100443
+    assert link.read_metrics()["node"]["clock_offset_s"] == 100443
     with caplog.at_level(logging.INFO):
         result = link.send({"type": "set_time"})
-    assert result["offset_before"] == 100442 and "[heure] nœud +100442 s → réglé" in caplog.text
+    assert result["offset_before"] == 100443 and "[heure] nœud +100443 s → réglé" in caplog.text
     assert link.clock_offset() is None
 
 

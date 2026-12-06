@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import calendar
 import json
-import statistics
 import subprocess
 import time
 from typing import Callable, Iterable, Optional, Tuple
@@ -95,6 +94,8 @@ def check(path: str = TIMEGUARD_STATUS, max_age: float = TIMEGUARD_MAX_AGE_S, *,
 
 
 def node_offset(samples: Iterable[float]) -> Optional[int]:
-    """Écart du nœud (s) = médiane de `rxTime − heure Pi` ; None sans échantillon."""
+    """Écart du nœud (s) = MAX de `rxTime − heure Pi` ; None sans échantillon. Le délai de remise
+    n'est jamais négatif, et les paquets mis en file avant la connexion arrivent en retard : le
+    plus grand écart est le plus proche du vrai (une médiane donnait −41 s au lieu de 0 au banc)."""
     values = list(samples)
-    return round(statistics.median(values)) if values else None
+    return round(max(values)) if values else None

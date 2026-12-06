@@ -28,7 +28,7 @@ CONNECTION_LOST_TOPIC = "meshtastic.connection.lost"
 RECEIVE_TOPIC = "meshtastic.receive"  # tous les paquets décodés reçus
 ROUTING_PORTNUM = "ROUTING_APP"  # portnum d'un accusé (ACK/NAK)
 ACK_TIMEOUT = 60.0  # au-delà, on logue un « timeout » d'accusé radio (want_ack)
-CLOCK_SAMPLES = 15  # fenêtre de la médiane d'écart d'horloge du nœud
+CLOCK_SAMPLES = 15  # fenêtre de mesure de l'écart d'horloge du nœud
 
 OnProxy = Callable[[object], None]
 OnLost = Callable[[], None]
@@ -467,7 +467,7 @@ class MeshtasticNodeLink:
                 self._clock_samples.append(rx - self._clock())
 
     def clock_offset(self) -> Optional[int]:
-        """Écart médian de l'horloge du nœud sur l'heure du Pi (s) ; None sans échantillon."""
+        """Écart de l'horloge du nœud sur l'heure du Pi (s, cf. timesync.node_offset) ; None sans échantillon."""
         with self._clock_lock:
             return timesync.node_offset(self._clock_samples)
 
