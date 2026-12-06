@@ -9,7 +9,7 @@ et le parsing vivent côté MeshForge, pas ici.
 from __future__ import annotations
 
 import logging
-from typing import Optional, Protocol, Tuple
+from typing import Callable, Optional, Protocol, Tuple
 
 log = logging.getLogger("mbg.proxy")
 
@@ -51,9 +51,16 @@ class Proxy:
         self._publisher = publisher
         self.forwarded = 0
         self.errors = 0
+        # Observateur facultatif du payload (lecture seule, ex. DM chiffré non lisible) — v0.10.
+        self.observer: Optional[Callable[[bytes], None]] = None
 
     def on_proxy_message(self, proxymessage: ProxyMessage) -> None:
         """Callback branché sur le pubsub meshtastic (un message = un uplink)."""
+        if self.observer is not None:
+            try:
+                self.observer(proxymessage.data)
+            except Exception as exc:  # noqa: BLE001 — l'observateur ne doit jamais bloquer le relais
+                log.warning("observateur uplink ignoré : %s", exc)
         try:
             self._publisher.publish(proxymessage.topic, proxymessage.data)
         except Exception as exc:  # noqa: BLE001 — un échec broker ne doit pas tuer le callback

@@ -166,6 +166,8 @@ class Supervisor:
             # `prune_packets` ne touche QUE packet_counts : une station qui a explicitement choisi
             # retention_days=0 (« je garde tout ») conserve node_metrics/link_quality/traceroute.
             self._store.prune_packets(PACKET_RETENTION_SECONDS)
+            if self._config.messages_enabled:  # rétention propre des messages (défaut 7 j)
+                self._store.prune_messages(self._config.messages_retention_days * 86400)
             if self._config.retention_days > 0:
                 self._store.prune(self._config.retention_days * 86400)
             if self._config.dump_dir:

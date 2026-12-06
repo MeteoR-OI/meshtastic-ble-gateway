@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS node_metrics (
   air_util_tx REAL, uptime INTEGER, lat REAL, lon REAL, altitude INTEGER,
   node_id TEXT, node_name TEXT,
   mqtt_broker TEXT, mqtt_proxy_ok INTEGER, mqtt_map_reporting INTEGER,
-  max_distance_km REAL
+  max_distance_km REAL, public_key TEXT, private_key_loaded INTEGER
 );
 CREATE TABLE IF NOT EXISTS neighbor_registry (
   node_id TEXT PRIMARY KEY, last_heard REAL, lat REAL, lon REAL, snr REAL, hops_away INTEGER
@@ -80,7 +80,19 @@ CREATE TABLE IF NOT EXISTS traceroute (
   rtt_ms INTEGER, hops_to INTEGER, hops_back INTEGER,
   route_json TEXT, source TEXT
 );
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  packet_id INTEGER, ts REAL NOT NULL, rx_time INTEGER,
+  direction TEXT NOT NULL, kind TEXT NOT NULL, channel INTEGER, channel_name TEXT,
+  from_id TEXT, from_short TEXT, from_long TEXT, to_id TEXT,
+  text TEXT, pki INTEGER, undecryptable INTEGER, reply_id INTEGER, emoji INTEGER,
+  rx_snr REAL, rx_rssi INTEGER, hop_start INTEGER, hop_limit INTEGER, hops INTEGER,
+  via_mqtt INTEGER, relay_node INTEGER, want_ack INTEGER, ack TEXT,
+  distance_km REAL, sender_position_time INTEGER, nodeinfo_requested INTEGER
+);
 CREATE INDEX IF NOT EXISTS idx_node_ts ON node_metrics(ts);
+CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
+CREATE INDEX IF NOT EXISTS idx_messages_packet ON messages(packet_id);
 CREATE INDEX IF NOT EXISTS idx_traceroute_dest_ts ON traceroute(dest, sent_epoch);
 CREATE INDEX IF NOT EXISTS idx_packets_ts ON packet_counts(ts);
 CREATE INDEX IF NOT EXISTS idx_packet_hops_ts ON packet_hops(ts);
@@ -99,7 +111,21 @@ _MIGRATIONS = (
     ("node_metrics", "mqtt_proxy_ok", "INTEGER"),
     ("node_metrics", "mqtt_map_reporting", "INTEGER"),
     ("node_metrics", "max_distance_km", "REAL"),
+    ("node_metrics", "public_key", "TEXT"),  # v0.10 : clé PUBLIQUE du nœud (la privée n'est jamais stockée)
+    ("node_metrics", "private_key_loaded", "INTEGER"),
 )
+
+# Colonnes de `messages` (ordre d'insertion) et nom exposé par l'API quand il diffère.
+_MESSAGE_COLUMNS = (
+    "packet_id", "ts", "rx_time", "direction", "kind", "channel", "channel_name",
+    "from_id", "from_short", "from_long", "to_id", "text", "pki", "undecryptable",
+    "reply_id", "emoji", "rx_snr", "rx_rssi", "hop_start", "hop_limit", "hops",
+    "via_mqtt", "relay_node", "want_ack", "ack", "distance_km", "sender_position_time",
+    "nodeinfo_requested",
+)
+_MESSAGE_RENAME = {"packet_id": "id", "from_id": "from", "to_id": "to"}
+_MESSAGE_BOOLS = ("pki", "undecryptable", "emoji", "via_mqtt", "want_ack", "nodeinfo_requested")
+MESSAGES_LIMIT_MAX = 1000
 
 
 class MetricsStore:
@@ -168,8 +194,9 @@ class MetricsStore:
             conn.execute(
                 "INSERT INTO node_metrics (ts,battery_level,voltage,channel_util,air_util_tx,"
                 "uptime,lat,lon,altitude,node_id,node_name,"
-                "mqtt_broker,mqtt_proxy_ok,mqtt_map_reporting,max_distance_km) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "mqtt_broker,mqtt_proxy_ok,mqtt_map_reporting,max_distance_km,"
+                "public_key,private_key_loaded) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     self._clock(), metrics.get("battery_level"), metrics.get("voltage"),
                     metrics.get("channel_util"), metrics.get("air_util_tx"), metrics.get("uptime"),
@@ -177,6 +204,7 @@ class MetricsStore:
                     metrics.get("node_id"), metrics.get("node_name"),
                     metrics.get("mqtt_broker"), metrics.get("mqtt_proxy_ok"),
                     metrics.get("mqtt_map_reporting"), metrics.get("max_distance_km"),
+                    metrics.get("public_key"), metrics.get("private_key_loaded"),
                 ),
             )
 
@@ -334,6 +362,88 @@ class MetricsStore:
             conn.execute("DELETE FROM packet_hops WHERE ts < ?", (cutoff,))
 
     # --- Traceroute (endpoint + planificateur) ---
+    # --- Messages texte (DM, canaux, réactions) — v0.10 ---
+    def record_messages(self, events: List[Dict[str, Any]]) -> None:
+        """Écrit un lot d'événements du worker : lignes de message, ou `{"ack_update": id, "ack": s}`
+        (accusé radio d'un message envoyé). Lot vide = aucune écriture."""
+        if not events:
+            return
+        rows = [e for e in events if "ack_update" not in e]
+        acks = [e for e in events if "ack_update" in e]
+        with self._conn(commit=True) as conn:
+            conn.executemany(
+                "INSERT INTO messages (%s) VALUES (%s)"
+                % (",".join(_MESSAGE_COLUMNS), ",".join("?" * len(_MESSAGE_COLUMNS))),
+                [tuple(r.get(c) for c in _MESSAGE_COLUMNS) for r in rows],
+            )
+            conn.executemany(
+                "UPDATE messages SET ack=? WHERE packet_id=? AND direction='out'",
+                [(a["ack"], a["ack_update"]) for a in acks],
+            )
+
+    @staticmethod
+    def _message_row(row: sqlite3.Row) -> Dict[str, Any]:
+        out = {}
+        for key in _MESSAGE_COLUMNS:
+            value = row[key]
+            if key in _MESSAGE_BOOLS and value is not None:
+                value = bool(value)
+            out[_MESSAGE_RENAME.get(key, key)] = value
+        return out
+
+    def messages(
+        self, since: float, kind: str = "all", from_id: Optional[str] = None, limit: int = 100
+    ) -> Dict[str, Any]:
+        """Messages depuis `since`, plus récents d'abord, réactions rattachées (cf. messages.py)."""
+        from .messages import attach_reactions
+
+        where, args = ["ts >= ?"], [since]
+        if kind in ("dm", "channel"):
+            where.append("kind = ?")
+            args.append(kind)
+        if from_id:
+            where.append("from_id = ?")
+            args.append(from_id)
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM messages WHERE %s ORDER BY ts DESC, id DESC LIMIT ?" % " AND ".join(where),
+                (*args, min(limit, MESSAGES_LIMIT_MAX)),
+            ).fetchall()
+            out = [self._message_row(r) for r in rows]
+            reply_ids = sorted({r["reply_id"] for r in out if r["reply_id"] is not None})
+            known = [
+                r[0] for r in conn.execute(
+                    "SELECT DISTINCT packet_id FROM messages WHERE emoji=0 AND packet_id IN (%s)"
+                    % ",".join("?" * len(reply_ids)), reply_ids,
+                )
+            ] if reply_ids else []
+            undecryptable = conn.execute(
+                "SELECT count(*) FROM messages WHERE undecryptable=1 AND ts >= ?", (since,)
+            ).fetchone()[0]
+        return {"rows": attach_reactions(out, known), "undecryptable_dm": undecryptable}
+
+    def message_by_packet_id(self, packet_id: int) -> Optional[Dict[str, Any]]:
+        """Dernier message (hors réaction) portant cet id — cible d'une réaction à envoyer."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM messages WHERE packet_id=? AND emoji=0 ORDER BY ts DESC LIMIT 1",
+                (packet_id,),
+            ).fetchone()
+        return self._message_row(row) if row else None
+
+    def last_nodeinfo_request(self, from_id: str) -> Optional[float]:
+        """Instant de la dernière demande de nodeinfo automatique vers ce nœud (persiste aux respawns)."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT max(ts) FROM messages WHERE from_id=? AND nodeinfo_requested=1", (from_id,)
+            ).fetchone()
+        return row[0]
+
+    def prune_messages(self, older_than_seconds: float) -> None:
+        """Purge DURE des messages (rétention propre, indépendante de `retention_days`)."""
+        with self._conn(commit=True) as conn:
+            conn.execute("DELETE FROM messages WHERE ts < ?", (self._clock() - older_than_seconds,))
+
     def record_traceroute(self, result: Dict[str, Any], sent_epoch: float, recv_epoch: Optional[float]) -> None:
         """Écrit une ligne traceroute. `result` = dict A.5 (ISO pour l'affichage) ; `*_epoch` =
         temps unix (comparaisons temporelles du planificateur). `route_json` sérialise les 2 legs."""

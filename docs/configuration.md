@@ -100,3 +100,14 @@ automatique** est opt-in (`MBG_TRACEROUTE_ENABLED`). Défauts conservateurs (par
 | `MBG_TRACEROUTE_TOPIC` | `mbg/traceroute` | topic MQTT du résultat. ⚠️ broker MeshForge (ACL `msh/#`) : surcharger vers `msh/<région>/mbg/traceroute/!<nodeid>` sinon publish `Not authorized` (cf. [traceroute.md](traceroute.md)) |
 
 Détails, format du résultat et exemples `curl` : [traceroute.md](traceroute.md).
+
+## Messages (opt-in, v0.10)
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `MBG_MESSAGES_ENABLED` | – | `true` = garde les messages texte reçus/envoyés (DM, canaux, réactions) |
+| `MBG_MESSAGES_TOKEN` | – | jeton **dédié** de `GET /messages` (doit différer de `MBG_API_TOKEN`) |
+| `MBG_MESSAGES_RETENTION_DAYS` | `7` | purge dure des messages (jours) |
+| `MBG_NODEINFO_AUTO_MIN_S` | `3600` | nodeinfo auto vers l'expéditeur d'un DM illisible : au plus 1 / nœud / période (`0` = off) |
+
+Détails : [messages.md](messages.md).

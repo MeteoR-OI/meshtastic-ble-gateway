@@ -18,6 +18,9 @@ Sécurité v1 : token + bind LAN/VPN (`MBG_API_HOST=127.0.0.1` pour du localhost
 > **avant** de dispatcher la méthode : il n'y a **aucune** route en lecture libre. Comme l'API
 > n'existe que si `MBG_API_TOKEN` est défini, un client sans token est **toujours** rejeté.
 >
+> Exception : `GET /messages` exige le **jeton dédié** `MBG_MESSAGES_TOKEN` (le jeton principal y
+> reçoit `401`) — voir [messages.md](messages.md).
+>
 > **Piège de test** (vécu) : une assertion d'auth écrite avec un token **vide** passe à vide —
 > `hmac.compare_digest("", "")` est vrai, donc « sans en-tête → 200 » se « vérifie » sans rien
 > prouver. Toute assertion d'authentification doit utiliser un token **NON VIDE**.
@@ -43,6 +46,10 @@ BASE=http://<hote-passerelle>:8080
 | `GET` | `/history` | série `node_metrics` (ou `?type=traceroute` → historique traceroute) |
 | `GET` | `/packets` | histogramme **paquets reçus par nœud, par tranche** ([monitoring.md](monitoring.md#paquets-reçus-par-nœud-get-packets)) |
 | `GET` | `/hops` | histogramme **paquets reçus par nombre de sauts, par tranche** ([monitoring.md](monitoring.md#paquets-reçus-par-nombre-de-sauts-get-hops)) |
+| `GET` | `/nodes` | table des nœuds vivante, clés publiques incluses ([messages.md](messages.md)) |
+| `POST` | `/send/reaction` | réaction (emoji) sur un message reçu ou envoyé ([messages.md](messages.md)) |
+| `POST` | `/request/nodeinfo` | demande son nodeinfo (nom, clé publique) à un nœud distant |
+| `GET` | `/messages` | DM et messages de canal gardés — **jeton dédié** `MBG_MESSAGES_TOKEN` ([messages.md](messages.md)) |
 
 `GET /info` renvoie la **version** de la passerelle + l'**identité du node** (id + nom humain, dès
 qu'un relevé a été fait) + quelques réglages — utile pour la découverte (ex. tuile d'un installateur).
