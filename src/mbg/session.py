@@ -37,6 +37,7 @@ def run_one_session(
     flush: Optional[Callable[[object], None]] = None,
     tune: Optional[Callable[[], None]] = None,
     traceroute_setup: Optional[Callable[[object, object], tuple]] = None,
+    messages_poll: Optional[Callable[[object], None]] = None,
 ) -> int:
     """Établit broker + BLE, relaie jusqu'au décrochage. Renvoie le nb de paquets relayés.
 
@@ -49,12 +50,17 @@ def run_one_session(
 
     `flush` (optionnel) : vide les compteurs de paquets vers la base. Appelé à la SORTIE de
     session (lien perdu), en plus de la cadence `monitor` — voir le commentaire en fin de boucle.
+
+    `messages_poll` (optionnel, v0.10) : appelé à CHAQUE poll et en fin de session ; vide le tampon
+    des messages texte vers la base (perte max au SIGKILL : un poll).
     """
     publisher = publisher_factory()
     publisher.connect()
     proxy = Proxy(publisher)
     lost = threading.Event()  # armé si meshtastic émet connection.lost
     link = nodelink_factory(config.ble_address, proxy.on_proxy_message, lost.set)
+    if messages_poll is not None:
+        proxy.observer = link.on_uplink  # repère les DM chiffrés non remis en clair
     link.open()
     if tune is not None:
         tune()  # une fois par session : impose le supervision timeout sur le lien vivant
@@ -81,6 +87,8 @@ def run_one_session(
         if commands is not None:
             for cmd in commands.drain():
                 commands.reply(cmd["id"], link.send(cmd))
+        if messages_poll is not None:
+            messages_poll(link)
         if scheduler is not None:
             auto = scheduler.poll()  # planificateur : au plus 1 traceroute par tick (write BLE)
             if auto is not None:
@@ -112,5 +120,10 @@ def run_one_session(
             flush(link)
         except Exception as exc:  # noqa: BLE001 — jamais bloquer la sortie de session/le respawn
             log.warning("flush des compteurs de paquets ignoré : %s", exc)
+    if messages_poll is not None:
+        try:
+            messages_poll(link, final=True)  # RAM + SQLite seulement : aucune écriture BLE sur lien mort
+        except Exception as exc:  # noqa: BLE001
+            log.warning("flush des messages ignoré : %s", exc)
     log.info("session terminée (%d relayés, %d erreurs)", proxy.forwarded, proxy.errors)
     return proxy.forwarded

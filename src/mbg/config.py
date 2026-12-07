@@ -84,6 +84,12 @@ class Config:
     traceroute_tick_s: float = 300.0  # période d'évaluation du planificateur (s)
     traceroute_timeout_s: float = 30.0  # fenêtre de réponse des traceroute planifiés (s)
     traceroute_topic: str = "mbg/traceroute"  # topic MQTT de publication du résultat
+    # Messages texte (v0.10) : garde les DM/messages de canal reçus et envoyés (opt-in). Lecture
+    # par `GET /messages`, gardée par un jeton DÉDIÉ (le jeton principal n'y donne pas accès).
+    messages_enabled: bool = False
+    messages_token: Optional[str] = None
+    messages_retention_days: float = 7.0  # purge dure des messages (jours)
+    nodeinfo_auto_min_s: float = 3600.0  # nodeinfo auto : au plus 1 demande / nœud / période (0 = off)
 
     @property
     def traceroute_active(self) -> bool:
@@ -139,4 +145,8 @@ class Config:
             traceroute_tick_s=float(src.get("MBG_TRACEROUTE_TICK_S", "300")),
             traceroute_timeout_s=float(src.get("MBG_TRACEROUTE_TIMEOUT_S", "30")),
             traceroute_topic=src.get("MBG_TRACEROUTE_TOPIC", "mbg/traceroute"),
+            messages_enabled=_is_true(src.get("MBG_MESSAGES_ENABLED")),
+            messages_token=src.get("MBG_MESSAGES_TOKEN") or None,
+            messages_retention_days=float(src.get("MBG_MESSAGES_RETENTION_DAYS", "7")),
+            nodeinfo_auto_min_s=float(src.get("MBG_NODEINFO_AUTO_MIN_S", "3600")),
         )

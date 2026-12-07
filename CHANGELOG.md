@@ -4,6 +4,17 @@ Toutes les évolutions notables. Format inspiré de [Keep a Changelog](https://k
 versionnage [SemVer](https://semver.org/lang/fr/). Notes et artefacts détaillés :
 [Releases GitHub](https://github.com/MeteoR-OI/meshtastic-ble-gateway/releases).
 
+## [0.10.0] — 2026-12-06
+### Ajouté
+- **Messages** (opt-in `MBG_MESSAGES_ENABLED`) : DM et messages de canal reçus/envoyés gardés en
+  SQLite (7 j), avec SNR, RSSI, sauts, distance, accusés. `GET /messages` sous **jeton dédié**
+  `MBG_MESSAGES_TOKEN`. Le nœud déchiffre déjà les DM PKI : aucune clé côté mbg, aucune coupure BLE.
+- **Réactions** : rattachées à leur message (`reply_id`), envoi par `POST /send/reaction`.
+- `GET /nodes` (table des nœuds vivante, clés publiques), `POST /request/nodeinfo`, nodeinfo auto
+  vers l'expéditeur d'un DM illisible, bloc `pki` dans `/info` (clé privée jamais exposée).
+### Modifié
+- Le journal `[downlink]` ne montre plus le texte envoyé, seulement sa longueur (DM possibles).
+
 ## [0.9.6] — 2026-08-14
 ### Ajouté
 - **`MBG_TRACEROUTE_TIMEOUT_S`** (défaut 30 s) : la fenêtre de réponse des traceroute **planifiés**

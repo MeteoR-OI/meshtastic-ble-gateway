@@ -72,10 +72,9 @@ def _default_disconnect(mac: str) -> None:  # pragma: no cover — frontière su
 def _describe(command: Dict[str, Any]) -> str:
     """Résumé concis d'une commande pour le journal d'audit (sans secret)."""
     ctype = command.get("type")
-    if ctype == "text":
-        text = str(command.get("text", ""))
-        snippet = text if len(text) <= 40 else text[:37] + "…"
-        return f"texte canal={command.get('channel')} «{snippet}»"
+    if ctype == "text":  # jamais le contenu (DM possibles) : longueur seulement
+        dest = f" → {command['dest']}" if command.get("dest") else ""
+        return f"texte canal={command.get('channel')}{dest} ({len(str(command.get('text', '')))} car.)"
     if ctype == "admin":
         return f"admin {command.get('setting')}={command.get('value')}"
     dest = command.get("dest")
@@ -166,6 +165,8 @@ class Supervisor:
             # `prune_packets` ne touche QUE packet_counts : une station qui a explicitement choisi
             # retention_days=0 (« je garde tout ») conserve node_metrics/link_quality/traceroute.
             self._store.prune_packets(PACKET_RETENTION_SECONDS)
+            if self._config.messages_enabled:  # rétention propre des messages (défaut 7 j)
+                self._store.prune_messages(self._config.messages_retention_days * 86400)
             if self._config.retention_days > 0:
                 self._store.prune(self._config.retention_days * 86400)
             if self._config.dump_dir:

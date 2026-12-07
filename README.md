@@ -45,6 +45,9 @@ pas publier tout seul (pas de WiFi). Ce pont, hébergé sur un Raspberry Pi, se 
   admin — voir [api](docs/api.md).
 - **Traceroute** : endpoint `POST /traceroute` (async ou bloquant) + **planificateur automatique**
   (opt-in, budget/politique) — sans coupure BLE — voir [traceroute](docs/traceroute.md).
+- **Messages** (opt-in) : DM et messages de canal reçus/envoyés, réactions rattachées, table des
+  nœuds et clés publiques, nodeinfo à la demande — sans coupure BLE ni clé côté mbg —
+  voir [messages](docs/messages.md).
 - **Monitoring / sonde** : métriques node + qualité lien en SQLite, API + export CSV —
   voir [monitoring](docs/monitoring.md).
 - **Paquets par nœud** : histogramme « paquets reçus par nœud, par tranche » (`GET /packets`,
@@ -82,6 +85,7 @@ Déploiement RPi (systemd), y compris le cas **Buster** : **[docs/installation.m
 | [configuration.md](docs/configuration.md) | **Toutes** les variables d'environnement `MBG_*` |
 | [api.md](docs/api.md) | API de contrôle : endpoints, `curl`, requêtes distantes, codes |
 | [traceroute.md](docs/traceroute.md) | Traceroute : endpoint `POST /traceroute`, planificateur, format MQTT/`/history` |
+| [messages.md](docs/messages.md) | DM, canaux, réactions, `/messages` (jeton dédié), `/nodes`, nodeinfo |
 | [monitoring.md](docs/monitoring.md) | Sonde SQLite, `/metrics`, `/history`, `/packets` (paquets par nœud), `/hops` (paquets par saut), export CSV |
 | [battery-tiers.md](docs/battery-tiers.md) | Paliers batterie + duty-cycle |
 | [resilience.md](docs/resilience.md) | Isolation de process, watchdog, tuning du lien BLE |
@@ -105,7 +109,8 @@ Déploiement RPi (systemd), y compris le cas **Buster** : **[docs/installation.m
 | **V0.9.2** | Histogramme « paquets reçus par nœud » : `GET /packets` (agrégation SQL, rétention 35 j) | ✅ |
 | **V0.9.3** | Histogramme « paquets reçus par nombre de sauts » : `GET /hops` (Direct/1..7/Inconnu, aires empilées côté skin) | ✅ |
 | **V0.9.4** | Identité syslog stable : le service journalise sous `app_name:meteor-mbg` (`SyslogIdentifier`) | ✅ |
-| **V0.10** | Transports alternatifs (USB-série / WiFi-TCP) | ⏳ |
+| **V0.10** | Messages : DM et canaux gardés (`/messages`, jeton dédié), réactions, `/nodes`, nodeinfo — sans coupure BLE | ✅ |
+| **V0.11** | Transports alternatifs (USB-série / WiFi-TCP) | ⏳ |
 
 Historique détaillé : [CHANGELOG.md](CHANGELOG.md).
 

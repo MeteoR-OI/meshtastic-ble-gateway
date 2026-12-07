@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Callable, Optional
+import time
+from typing import Any, Callable, Dict, List, Optional
 
+from . import messages as messages_mod
 from . import metrics
 from . import traceroute as traceroute_mod
 from .control import execute_command
@@ -65,6 +67,12 @@ def _ack_status(packet: Any) -> str:
     return f"échec ({reason})"
 
 
+def _ack_code(packet: Any) -> str:
+    """Accusé radio en code stable pour `/messages` : `ok` ou `nak:<raison>`."""
+    status = _ack_status(packet)
+    return "ok" if status.startswith("reçu") else "nak:" + status[len("échec ("):-1]
+
+
 def default_interface_factory(address: str):
     """Ouvre une connexion BLE réelle au node (import paresseux de meshtastic)."""
     from meshtastic.ble_interface import BLEInterface
@@ -114,6 +122,8 @@ class MeshtasticNodeLink:
         liveness: Callable[[object], bool] = default_liveness,
         executor: Callable[[object, dict], dict] = execute_command,
         timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,
+        capture_messages: bool = False,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self._address = address
         self._on_proxy = on_proxy
@@ -132,6 +142,12 @@ class MeshtasticNodeLink:
         self._local_id = None  # id !hex du nœud LOCAL, mis en cache (bucket -2) — cf. _local_node_id
         self._packet_lock = threading.Lock()  # le comptage (par nœud ET par saut) vit dans le thread pubsub
         self._traceroute = None  # TracerouteCoordinator (attaché par la session si activé)
+        # Messages texte (v0.10, opt-in) : tampon RAM rempli par le thread pubsub, vidé par le poll.
+        self._capture = capture_messages
+        self._clock = clock
+        self._messages: List[Dict[str, Any]] = []
+        self._msg_lock = threading.Lock()
+        self._undecryptable = messages_mod.UndecryptableTracker()
 
     def _handler(self, proxymessage=None, interface=None) -> None:
         """Signature attendue par le pubsub meshtastic (kwargs nommés)."""
@@ -161,6 +177,7 @@ class MeshtasticNodeLink:
         module_config = getattr(getattr(self._iface, "localNode", None), "moduleConfig", None)
         mqtt = metrics.mqtt_status(getattr(module_config, "mqtt", None))
         node = dict(metrics.node_metrics(info), **metrics.node_identity(info), **mqtt)
+        node.update(self._pki_status())
         nodes_by_num = getattr(self._iface, "nodesByNum", None) or {}
         pos = metrics.position(info)
         nbrs = metrics.neighbors(nodes_by_num, info.get("num"), now=now, active_window=active_window)
@@ -185,11 +202,96 @@ class MeshtasticNodeLink:
         lieu de `control` : la réponse arrive plus tard dans la boucle de réception (voir traceroute)."""
         if command.get("type") == "traceroute":
             return self._send_traceroute_command(command)
+        if command.get("type") == "nodes":
+            return self._nodes_snapshot()
         result = self._executor(self._iface, command)
+        sent_id = result.pop("_packet_id", None)
+        channel_index = result.pop("_channel", 0)
+        if self._capture and result.get("ok") and command.get("type") in ("text", "reaction"):
+            self._keep_outgoing(command, sent_id, channel_index)
         packet_id = result.get("packet_id")
         if command.get("want_ack") and packet_id is not None:
             self._track_ack(packet_id, f"canal={command.get('channel')}")
         return result
+
+    # --- Messages texte (v0.10) : aucune I/O BLE, jamais d'exception vers l'appelant ---
+    def _local_view(self):
+        """(my_num, nodesByNum, position locale, noms de canaux) — lectures mémoire seulement."""
+        info = self._iface.getMyNodeInfo() or {}
+        channels = getattr(getattr(self._iface, "localNode", None), "channels", None)
+        return (info.get("num"), self.nodes(), metrics.position(info),
+                messages_mod.channel_names(channels))
+
+    def _pki_status(self) -> Dict[str, Any]:
+        local_config = getattr(getattr(self._iface, "localNode", None), "localConfig", None)
+        return messages_mod.pki_status(getattr(local_config, "security", None))
+
+    def _nodes_snapshot(self) -> Dict[str, Any]:
+        my_num, nodes, _, _ = self._local_view()
+        return {"ok": True, "local": dict(id=self.gateway_id(), **self._pki_status()),
+                "nodes": messages_mod.nodes_table(nodes, my_num)}
+
+    def _push_message(self, event: Dict[str, Any]) -> None:
+        with self._msg_lock:
+            self._messages.append(event)
+
+    def _keep_outgoing(self, command: Dict[str, Any], packet_id, channel_index: int) -> None:
+        try:
+            my_num, nodes, _, names = self._local_view()
+            self._push_message(messages_mod.outgoing_message(
+                command, packet_id, channel_index, my_num=my_num, nodes_by_num=nodes,
+                channel_names=names, now=self._clock()))
+        except Exception as exc:  # noqa: BLE001 — l'envoi a réussi : ne jamais le faire échouer ici
+            log.warning("[message] envoi non gardé : %s", exc)
+
+    def _capture_text(self, packet: Dict[str, Any]) -> None:
+        """Chemin RADIO : extrait un message texte vers le tampon. Ne lève jamais, aucune I/O.
+        Le texte n'est JAMAIS journalisé (métadonnées seulement)."""
+        try:
+            src = packet.get("from")
+            if isinstance(src, int) and isinstance(packet.get("id"), int):
+                self._undecryptable.seen_decoded((messages_mod.hexid(src), packet["id"]))
+            if (packet.get("decoded") or {}).get("portnum") != messages_mod.TEXT_PORTNUM:
+                return
+            my_num, nodes, position, names = self._local_view()
+            row = messages_mod.extract_message(
+                packet, my_num=my_num, nodes_by_num=nodes, my_position=position,
+                channel_names=names, now=self._clock())
+        except Exception as exc:  # noqa: BLE001 — paquet exotique : ignoré, la réception continue
+            log.warning("[message] paquet texte ignoré : %s", exc)
+            return
+        if row is None:
+            return
+        self._push_message(row)
+        log.info("[message] %s%s de %s canal=%s id=%s (%d car.)",
+                 "réaction " if row["emoji"] else "", row["kind"], row["from_id"], row["channel"],
+                 row["packet_id"], len(row["text"] or ""))
+
+    def on_uplink(self, data: bytes) -> None:
+        """Observateur du flux proxy MQTT : repère un DM chiffré adressé au nœud (en-tête en clair)."""
+        if not self._capture or self._iface is None:
+            return
+        try:
+            key = messages_mod.encrypted_dm_header(data, (self._iface.getMyNodeInfo() or {}).get("num"))
+            if key is not None:
+                self._undecryptable.seen_encrypted(key, self._clock())
+        except Exception as exc:  # noqa: BLE001 — jamais casser le relais
+            log.warning("[message] en-tête uplink ignoré : %s", exc)
+
+    def expire_undecryptable(self, now: float) -> List[Dict[str, Any]]:
+        """Lignes des DM vus chiffrés et jamais remis en clair (le nœud ignorait la clé de l'expéditeur)."""
+        rows = []
+        for from_id, packet_id in self._undecryptable.expire(now):
+            log.warning("[message] DM chiffré non lisible de %s id=%s (clé publique inconnue du nœud)",
+                        from_id, packet_id)
+            rows.append(messages_mod.undecryptable_message(from_id, packet_id, self.gateway_id(), now))
+        return rows
+
+    def drain_messages(self) -> List[Dict[str, Any]]:
+        """Vide le tampon (RAM seule, sûr sur lien mort)."""
+        with self._msg_lock:
+            out, self._messages = self._messages, []
+        return out
 
     def _send_traceroute_command(self, command: dict) -> dict:
         if self._traceroute is None:
@@ -255,6 +357,8 @@ class MeshtasticNodeLink:
             present = self._pending_acks.pop(packet_id, None)
         if present is not None:
             log.info("[downlink] ACK %s → timeout (aucun accusé reçu)", label)
+            if self._capture:
+                self._push_message({"ack_update": packet_id, "ack": "timeout"})
 
     def _count_packet(self, packet: dict) -> None:
         """Compte un paquet entrant pour son nœud émetteur (histogramme `/packets`).
@@ -343,6 +447,8 @@ class MeshtasticNodeLink:
         """Compte le paquet, puis : ROUTING_APP -> accusé radio (want_ack) ; TRACEROUTE_APP ->
         corrélation traceroute."""
         self._count_packet(packet or {})
+        if self._capture:
+            self._capture_text(packet or {})
         if self._traceroute is not None:
             self._traceroute.on_packet(packet or {})
         decoded = (packet or {}).get("decoded") or {}
@@ -354,7 +460,10 @@ class MeshtasticNodeLink:
             return
         label, timer = entry
         timer.cancel()
-        log.info("[downlink] ACK %s → %s", label, _ack_status(packet))
+        status = _ack_status(packet)
+        log.info("[downlink] ACK %s → %s", label, status)
+        if self._capture:
+            self._push_message({"ack_update": decoded.get("requestId"), "ack": _ack_code(packet)})
 
     def open(self) -> None:
         self._subscribe(self._handler, PROXY_TOPIC)

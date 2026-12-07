@@ -76,12 +76,39 @@ def _worker_body(
         )
 
     def nodelink_factory(address, on_proxy, on_lost):
+        if config.messages_enabled:
+            return nodelink_cls(address, on_proxy, on_lost, capture_messages=True)
         return nodelink_cls(address, on_proxy, on_lost)
 
-    # Store partagé (WAL) : monitoring (node_metrics/registre) ET/OU traceroute (historique/état).
+    # Store partagé (WAL) : monitoring, traceroute et/ou messages.
     store = None
-    if config.monitor_interval > 0 or config.traceroute_active:
+    if config.monitor_interval > 0 or config.traceroute_active or config.messages_enabled:
         store = store_cls(config.db_path)
+
+    messages_poll = None
+    if config.messages_enabled:
+        def messages_poll(link, final=False):
+            """Tampon des messages -> base, à chaque poll. Hors fin de session : DM illisibles
+            expirés + demande de nodeinfo automatique à leur expéditeur (write BLE, bornée)."""
+            events = link.drain_messages()
+            if not final:
+                now = clock()
+                asked = set()
+                for row in link.expire_undecryptable(now):
+                    events.append(row)
+                    if row["from_id"] not in asked and _nodeinfo_due(row["from_id"], now):
+                        asked.add(row["from_id"])
+                        row["nodeinfo_requested"] = True
+                        result = link.send({"type": "nodeinfo", "dest": row["from_id"]})
+                        log.info("[message] nodeinfo auto → %s : %s", row["from_id"],
+                                 result.get("detail") or result.get("error"))
+            store.record_messages(events)
+
+        def _nodeinfo_due(from_id, now):
+            if config.nodeinfo_auto_min_s <= 0:
+                return False
+            last = store.last_nodeinfo_request(from_id)
+            return last is None or now - last >= config.nodeinfo_auto_min_s
 
     monitor = None
     flush = None
@@ -150,6 +177,7 @@ def _worker_body(
             config, publisher_factory, nodelink_factory, heartbeat, lambda: True,
             commands=commands, monitor=monitor, flush=flush, tune=tune,
             traceroute_setup=traceroute_setup,
+            **({"messages_poll": messages_poll} if messages_poll is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 — toute panne = fin de session, le parent respawn
         log.warning("session worker interrompue : %s", exc)

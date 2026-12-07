@@ -5,8 +5,9 @@
 `handle_request` est **pur** (auth token + routage + validation) → testable à
 100 %. `serve` est l'adaptateur socket/thread (frontière OS, testé en intégration).
 Auth par en-tête `X-API-Token`. Routes : POST /send/text, /send/telemetry,
-/send/position, /request/position, /admin ; GET /health, /info, /metrics, /history,
-/packets (histogramme paquets par nœud), /hops (histogramme paquets par nombre de sauts). Les
+/send/position, /request/position, /admin, /send/reaction, /request/nodeinfo ; GET /health,
+/info, /metrics, /history, /nodes, /packets (histogramme paquets par nœud), /hops (histogramme
+paquets par nombre de sauts) ; GET /messages, gardée par un jeton DÉDIÉ (v0.10). Les
 commandes POST sont relayées au worker via `dispatch` (déjà borné en
 timeout) qui renvoie `{"ok": bool, ...}`.
 """
@@ -99,7 +100,66 @@ def _command_for(path: str, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]
         return {"type": "request_position", "dest": payload.get("dest"), "channel": payload.get("channel", 0)}
     if path == "/admin":
         return {"type": "admin", "setting": payload.get("setting"), "value": payload.get("value")}
+    if path == "/request/nodeinfo":
+        # Demande à un nœud distant son NODEINFO (nom + clé publique), sans couper le lien BLE.
+        return {"type": "nodeinfo", "dest": payload.get("dest")}
     return None
+
+
+MESSAGES_SINCE_DEFAULT_S = 86400.0  # /messages sans `since` : dernières 24 h
+MESSAGES_LIMIT_DEFAULT = 100
+
+
+def _handle_messages(query: str, messages, clock: Callable[[], float]) -> Tuple[int, Dict[str, Any]]:
+    params = parse_qs(query)
+    kind = params.get("kind", ["all"])[0]
+    try:
+        since = float(params.get("since", [clock() - MESSAGES_SINCE_DEFAULT_S])[0])
+        limit = int(params.get("limit", [MESSAGES_LIMIT_DEFAULT])[0])
+    except ValueError:
+        return 400, {"ok": False, "error": "paramètres invalides"}
+    from_id = params.get("from", [None])[0]
+    if kind not in ("all", "dm", "channel") or not 1 <= limit <= storage.MESSAGES_LIMIT_MAX:
+        return 400, {"ok": False, "error": "paramètres invalides"}
+    if from_id is not None:
+        try:
+            _, from_id = normalize_dest(from_id)
+        except ValueError as exc:
+            return 400, {"ok": False, "error": str(exc)}
+    return 200, messages.messages(since, kind, from_id, limit)
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _validate_reaction(payload: Dict[str, Any], messages) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """POST /send/reaction → commande. Destination/canal déduits du message visé si absents."""
+    from .control import EMOJI_MAX_BYTES
+
+    reply_id, emoji = payload.get("reply_id"), payload.get("emoji")
+    if not _is_int(reply_id) or not 0 < reply_id <= 0xFFFFFFFF:
+        return None, "reply_id invalide"
+    if not isinstance(emoji, str) or not emoji or len(emoji.encode("utf-8")) > EMOJI_MAX_BYTES:
+        return None, "emoji invalide (1 emoji, ≤ %d octets)" % EMOJI_MAX_BYTES
+    dest, channel = payload.get("dest"), payload.get("channel")
+    if dest is not None:
+        try:
+            _, dest = normalize_dest(dest)
+        except ValueError as exc:
+            return None, str(exc)
+    elif channel is None:
+        target = messages.message_by_packet_id(reply_id) if messages is not None else None
+        if target is None:
+            return None, "message visé inconnu : préciser dest ou channel"
+        if target["kind"] == "dm":  # répondre en DM à l'autre bout de la conversation
+            dest = target["from"] if target["direction"] == "in" else target["to"]
+        else:
+            channel = target["channel"]
+    return {
+        "type": "reaction", "reply_id": reply_id, "emoji": emoji, "dest": dest,
+        "channel": 0 if channel is None else channel, "want_ack": bool(payload.get("want_ack")),
+    }, None
 
 
 def _validate_traceroute(payload: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -175,6 +235,9 @@ def _handle_get(route: str, query: str, metrics, info, traceroute) -> Tuple[int,
             broker=node.get("mqtt_broker"),
             mqtt_proxy_ok=_bool_or_none(node.get("mqtt_proxy_ok")),
             map_reporting=_bool_or_none(node.get("mqtt_map_reporting")),
+            # Clé PUBLIQUE + présence de la clé privée. La clé privée n'est jamais exposée.
+            pki={"public_key": node.get("public_key"),
+                 "private_key_loaded": _bool_or_none(node.get("private_key_loaded"))},
         )
     params = parse_qs(query)
     # /history?type=traceroute : historique des traceroute (indépendant du monitoring).
@@ -241,13 +304,30 @@ def handle_request(
     metrics=None,
     info=None,
     traceroute=None,
+    messages=None,
+    messages_token: Optional[str] = None,
+    clock: Callable[[], float] = time.time,
 ) -> Tuple[int, Dict[str, Any]]:
     """Traite une requête (pur). `dispatch` relaie au worker ; `metrics` lit la base (GET) ;
     `info` = infos statiques (version, config) exposées par `/info` ; `traceroute` = lecteur
-    d'historique traceroute (GET /history?type=traceroute, /metrics counters, mode wait)."""
+    d'historique traceroute (GET /history?type=traceroute, /metrics counters, mode wait) ;
+    `messages` = store des messages, lu par `/messages` SEULEMENT avec `messages_token`."""
+    parsed = urlparse(path)
+    # /messages : jeton DÉDIÉ, le jeton principal n'y donne PAS accès (il est aussi chez le
+    # rapport WeeWX ; les DM sont plus sensibles). Route absente sans store ni jeton dédié :
+    # on retombe alors sur le chemin commun (auth principale puis 404).
+    if parsed.path == "/messages" and messages is not None and messages_token:
+        if not _authorized(headers, messages_token):
+            return 401, {"ok": False, "error": "non autorisé"}
+        if method != "GET":
+            return 404, {"ok": False, "error": "route inconnue"}
+        return _handle_messages(parsed.query, messages, clock)
     if not _authorized(headers, token):
         return 401, {"ok": False, "error": "non autorisé"}
-    parsed = urlparse(path)
+    if method == "GET" and parsed.path == "/nodes":
+        # Table des nœuds VIVANTE (mémoire du worker, aucune I/O BLE) ; 503 si pas de worker.
+        result = dispatch({"type": "nodes"})
+        return _status_for(result), result
     if method == "GET":
         return _handle_get(parsed.path, parsed.query, metrics, info, traceroute)
     if method == "POST":
@@ -257,6 +337,17 @@ def handle_request(
             return 400, {"ok": False, "error": "JSON invalide"}
         if parsed.path == "/traceroute":
             return _handle_traceroute(payload, dispatch, traceroute)
+        if parsed.path == "/send/reaction":
+            command, err = _validate_reaction(payload, messages)
+            if err is not None:
+                return 400, {"ok": False, "error": err}
+            result = dispatch(command)
+            return _status_for(result), result
+        if parsed.path == "/request/nodeinfo":
+            try:
+                _, payload["dest"] = normalize_dest(payload.get("dest"))
+            except ValueError as exc:
+                return 400, {"ok": False, "error": str(exc)}
         command = _command_for(parsed.path, payload)
         if command is None:
             return 404, {"ok": False, "error": "route inconnue"}
@@ -265,7 +356,8 @@ def handle_request(
     return 404, {"ok": False, "error": "route inconnue"}
 
 
-def serve(host, port, token, timeout, submit, metrics, should_run, info=None, traceroute=None) -> None:  # pragma: no cover — socket/thread
+def serve(host, port, token, timeout, submit, metrics, should_run, info=None, traceroute=None,
+          messages=None, messages_token=None) -> None:  # pragma: no cover — socket/thread
     """Boucle serveur HTTP jusqu'à ce que should_run() soit faux (frontière OS)."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -277,7 +369,8 @@ def serve(host, port, token, timeout, submit, metrics, should_run, info=None, tr
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length).decode() if length else ""
             status, payload = handle_request(
-                method, self.path, self.headers, body, token, dispatch, metrics, info, traceroute
+                method, self.path, self.headers, body, token, dispatch, metrics, info, traceroute,
+                messages, messages_token,
             )
             data = json.dumps(payload).encode()
             try:

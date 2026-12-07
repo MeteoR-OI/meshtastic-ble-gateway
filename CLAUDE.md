@@ -148,6 +148,23 @@ matériel ni vrai process. Deux processus : un **superviseur** (parent, jamais d
   Top-N ou le porter en SQL). ⚠️ **Index couvrant `idx(ts,node_id,count)` : testé et REJETÉ** —
   +7 % de vitesse pour +60 % de disque (le coût est le `GROUP BY`/tri, pas la lecture de ligne) ;
   `idx_packets_ts` seul est le bon compromis, ne pas « optimiser ». Voir `docs/monitoring.md`.
+- **Messages (V0.10, opt-in `MBG_MESSAGES_ENABLED`)** — `messages.py` (pur) + capture dans
+  `node._handler_receive`. **Le nœud déchiffre lui-même les DM PKI** adressés à lui (firmware
+  `Router::perhapsDecode`, s'il connaît la clé publique de l'expéditeur) et les remet en clair par BLE
+  (`decoded.text`, `pkiEncrypted`) ⇒ **aucune clé ni crypto côté mbg** ; ne PAS concevoir de
+  déchiffrement (décision M110). Clé privée : chargée par meshtastic au `want_config`, mbg n'en fait
+  **aucune copie**, n'expose que `private_key_loaded` (+ clé publique) ; tests de mutation dédiés.
+  Capture RAM sous verrou dans le thread pubsub (aucune I/O), vidée vers la table `messages` **à chaque
+  poll** par `messages_poll` (worker) + en fin de session. Messages **envoyés** gardés aussi
+  (`direction:"out"`, via `_packet_id`/`_channel` internes de `control`, retirés par `node.send`) :
+  les réactions arrivent souvent sur nos propres messages. Réaction = `emoji≠0` + `reply_id` ; envoi
+  via `iface._sendPacket` (meshtastic ne pose pas `emoji`). DM illisible = en-tête `ServiceEnvelope`
+  chiffré adressé au nœud (observateur `Proxy.observer`) sans remise en clair sous 10 s
+  (`UndecryptableTracker`) ⇒ ligne `undecryptable` + nodeinfo auto (≤ 1/nœud/`MBG_NODEINFO_AUTO_MIN_S`,
+  mémorisé en base). **`/messages` = jeton DÉDIÉ** `MBG_MESSAGES_TOKEN` (le principal → 401, refusé
+  s'il est égal au principal). Texte jamais journalisé, jamais exporté en CSV ; purge dure
+  `MBG_MESSAGES_RETENTION_DAYS` (7 j). `GET /nodes` = NodeDB vivante via la file de commandes (aucune
+  I/O BLE). Voir `docs/messages.md`.
 - **API : TOUTES les routes sont authentifiées, `GET` compris.** `handle_request` appelle
   `_authorized` **avant** le dispatch de méthode ⇒ `/health`, `/info`, `/metrics`, `/history`,
   `/packets` renvoient `401` sans `X-API-Token` ; et l'API n'existe QUE si `api_token` est posé
@@ -331,7 +348,10 @@ Les arguments CLI ne servent qu'en usage manuel/PoC et priment s'ils sont fourni
   `node_names`. Aucune obs WeeWX ajoutée : le schéma WeeWX est **scalaire** et ne peut pas porter
   une ventilation à cardinalité variable (N nœuds) → la donnée transite par l'API, lue par le
   report **sur le Pi**. Contrat : `.agent-bus/CONTRACTS-gw-packets.md §Contrat A`.
-- **V0.10** : transports alternatifs (USB-série / WiFi-TCP) si le matériel du node le permet.
+- **V0.10** (fait) : **messages** — DM et canaux gardés (`GET /messages`, jeton dédié), réactions
+  (`POST /send/reaction`), `GET /nodes`, `POST /request/nodeinfo` + nodeinfo auto, bloc `pki` de
+  `/info`. Sans coupure BLE ni clé côté mbg. Voir `docs/messages.md`.
+- **V0.11** : transports alternatifs (USB-série / WiFi-TCP) si le matériel du node le permet.
 
 ## Conventions
 

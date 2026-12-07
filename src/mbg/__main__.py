@@ -19,7 +19,7 @@ from .supervisor import Supervisor
 log = logging.getLogger("mbg")
 
 
-def _build_serve(config: Config, metrics, traceroute):
+def _build_serve(config: Config, metrics, traceroute, messages=None):
     """Renvoie un `serve(submit, should_run)` pour l'API, ou None si pas de token."""
     if not config.api_token:
         return None
@@ -30,12 +30,14 @@ def _build_serve(config: Config, metrics, traceroute):
         "monitor_interval": config.monitor_interval,
         "battery_tiers": config.battery_tiers,
         "traceroute_enabled": config.traceroute_enabled,
+        "messages_enabled": config.messages_enabled,
     }
 
     def serve(submit, should_run):
         api.serve(
             config.api_host, config.api_port, config.api_token,
             config.control_timeout, submit, metrics, should_run, info, traceroute,
+            messages, config.messages_token,
         )
 
     return serve
@@ -87,6 +89,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             config.ble_supervision_timeout_ms,
         )
 
+    # Messages (v0.10) : le jeton dédié doit DIFFÉRER du jeton principal, sinon il ne protège rien.
+    if config.messages_enabled and config.messages_token and config.messages_token == config.api_token:
+        log.warning("MBG_MESSAGES_TOKEN identique à MBG_API_TOKEN : route /messages désactivée")
+        config = replace(config, messages_token=None)
+    if config.messages_enabled and not config.messages_token:
+        log.warning("messages gardés mais /messages fermé : poser MBG_MESSAGES_TOKEN (≠ MBG_API_TOKEN)")
+
     # Le BLE tourne dans un sous-processus jetable ; le superviseur (ce process) ne
     # touche jamais au BLE, donc ne fige jamais. L'API de contrôle (si token) tourne
     # dans un thread du superviseur.
@@ -102,7 +111,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 config.monitor_interval, config.neighbor_active_secs
             ),
         )
-        if config.monitor_interval > 0 or config.traceroute_active
+        if config.monitor_interval > 0 or config.traceroute_active or config.messages_enabled
         else None
     )
     # `metrics` de l'API n'est exposé que si le monitoring est actif (préserve le 404 de
@@ -114,7 +123,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     supervisor = Supervisor(
         config,
         lambda cfg: spawn_worker(cfg, ctx),
-        serve=_build_serve(config, metrics_for_api, traceroute_reader),
+        serve=_build_serve(
+            config, metrics_for_api, traceroute_reader, store if config.messages_enabled else None
+        ),
         store=store,
     )
 
