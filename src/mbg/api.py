@@ -205,6 +205,16 @@ def _handle_traceroute(payload, dispatch, traceroute) -> Tuple[int, Dict[str, An
     return (504 if row.get("status") == "timeout" else 200), row
 
 
+def _handle_time(time_gate, dispatch) -> Tuple[int, Dict[str, Any]]:
+    """POST /admin/time : heure du Pi → nœud, derrière la même porte que l'envoi automatique.
+    Le corps est ignoré : l'heure envoyée est lue par le worker à l'exécution."""
+    ok, reason = time_gate()
+    if not ok:
+        return 409, {"ok": False, "error": "heure du Pi non fiable : %s" % reason}
+    result = dispatch({"type": "set_time"})
+    return _status_for(result), result
+
+
 def _status_for(result: Dict[str, Any]) -> int:
     if result.get("ok"):
         return 200
@@ -307,6 +317,7 @@ def handle_request(
     messages=None,
     messages_token: Optional[str] = None,
     clock: Callable[[], float] = time.time,
+    time_gate: Optional[Callable[[], Tuple[bool, str]]] = None,
 ) -> Tuple[int, Dict[str, Any]]:
     """Traite une requête (pur). `dispatch` relaie au worker ; `metrics` lit la base (GET) ;
     `info` = infos statiques (version, config) exposées par `/info` ; `traceroute` = lecteur
@@ -337,6 +348,8 @@ def handle_request(
             return 400, {"ok": False, "error": "JSON invalide"}
         if parsed.path == "/traceroute":
             return _handle_traceroute(payload, dispatch, traceroute)
+        if parsed.path == "/admin/time" and time_gate is not None:
+            return _handle_time(time_gate, dispatch)
         if parsed.path == "/send/reaction":
             command, err = _validate_reaction(payload, messages)
             if err is not None:
@@ -357,7 +370,7 @@ def handle_request(
 
 
 def serve(host, port, token, timeout, submit, metrics, should_run, info=None, traceroute=None,
-          messages=None, messages_token=None) -> None:  # pragma: no cover — socket/thread
+          messages=None, messages_token=None, time_gate=None) -> None:  # pragma: no cover — socket/thread
     """Boucle serveur HTTP jusqu'à ce que should_run() soit faux (frontière OS)."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -370,7 +383,7 @@ def serve(host, port, token, timeout, submit, metrics, should_run, info=None, tr
             body = self.rfile.read(length).decode() if length else ""
             status, payload = handle_request(
                 method, self.path, self.headers, body, token, dispatch, metrics, info, traceroute,
-                messages, messages_token,
+                messages, messages_token, time_gate=time_gate,
             )
             data = json.dumps(payload).encode()
             try:

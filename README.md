@@ -48,6 +48,8 @@ pas publier tout seul (pas de WiFi). Ce pont, hébergé sur un Raspberry Pi, se 
 - **Messages** (opt-in) : DM et messages de canal reçus/envoyés, réactions rattachées, table des
   nœuds et clés publiques, nodeinfo à la demande — sans coupure BLE ni clé côté mbg —
   voir [messages](docs/messages.md).
+- **Heure du nœud** (opt-in) : met le nœud à l'heure du Pi quand meteor-timeguard (ou NTP) la dit
+  fiable — voir [heure-noeud](docs/heure-noeud.md).
 - **Monitoring / sonde** : métriques node + qualité lien en SQLite, API + export CSV —
   voir [monitoring](docs/monitoring.md).
 - **Paquets par nœud** : histogramme « paquets reçus par nœud, par tranche » (`GET /packets`,
@@ -86,6 +88,7 @@ Déploiement RPi (systemd), y compris le cas **Buster** : **[docs/installation.m
 | [api.md](docs/api.md) | API de contrôle : endpoints, `curl`, requêtes distantes, codes |
 | [traceroute.md](docs/traceroute.md) | Traceroute : endpoint `POST /traceroute`, planificateur, format MQTT/`/history` |
 | [messages.md](docs/messages.md) | DM, canaux, réactions, `/messages` (jeton dédié), `/nodes`, nodeinfo |
+| [heure-noeud.md](docs/heure-noeud.md) | Mise à l'heure du nœud (timeguard/NTP), `POST /admin/time` |
 | [monitoring.md](docs/monitoring.md) | Sonde SQLite, `/metrics`, `/history`, `/packets` (paquets par nœud), `/hops` (paquets par saut), export CSV |
 | [battery-tiers.md](docs/battery-tiers.md) | Paliers batterie + duty-cycle |
 | [resilience.md](docs/resilience.md) | Isolation de process, watchdog, tuning du lien BLE |
@@ -110,7 +113,8 @@ Déploiement RPi (systemd), y compris le cas **Buster** : **[docs/installation.m
 | **V0.9.3** | Histogramme « paquets reçus par nombre de sauts » : `GET /hops` (Direct/1..7/Inconnu, aires empilées côté skin) | ✅ |
 | **V0.9.4** | Identité syslog stable : le service journalise sous `app_name:meteor-mbg` (`SyslogIdentifier`) | ✅ |
 | **V0.10** | Messages : DM et canaux gardés (`/messages`, jeton dédié), réactions, `/nodes`, nodeinfo — sans coupure BLE | ✅ |
-| **V0.11** | Transports alternatifs (USB-série / WiFi-TCP) | ⏳ |
+| **V0.11** | Heure du nœud : mise à l'heure par le Pi derrière une porte timeguard/NTP, `POST /admin/time` | ✅ |
+| **V0.12** | Transports alternatifs (USB-série / WiFi-TCP) | ⏳ |
 
 Historique détaillé : [CHANGELOG.md](CHANGELOG.md).
 
